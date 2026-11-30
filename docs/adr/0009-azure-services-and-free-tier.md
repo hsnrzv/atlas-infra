@@ -3,6 +3,7 @@
 - Status: Accepted (2026-11-12)
 - Date: 2026-11-12
 - Deciders: Repository owner (@hsnrzv); platform engineering (review of the free-service lists)
+- Amended by [ADR-0010](0010-three-stages-local-test-prod.md) (2026-11-30): one PostgreSQL server for test and prod (≈ 61 €/month in year 1, ≈ 88 €/month after); `atlas_test`/`atlas_prod` replace `atlas_dev`/`atlas_staging`.
 
 ## Context
 

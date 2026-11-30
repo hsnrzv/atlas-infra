@@ -3,6 +3,10 @@
 - Status: **Proposed 2026-11-17**, awaiting owner approval. Phase 0 and Phase 1 are done (Gate 1 met 2026-11-27:
   `manifests-ci` green and required on `main`). Phase 2 publishing is done (ADR-0007 accepted; backend and
   frontend images published, dev bump PRs auto-merge; Gate 2 met 2026-11-27). Nothing has been applied to a cluster or created in Azure.
+- **Stages (2026-11-30, [ADR-0010](../adr/0010-three-stages-local-test-prod.md)):** `local`, `test` and `prod`.
+  `environments/dev` became `environments/test` (automated bumps, e2e acceptance); `staging` is retired. Test and prod
+  share one Azure setup (one k3s VM, one PostgreSQL server with `atlas_test` and `atlas_prod`). Demo data exists only
+  on `local`. Older rows that name `dev`/`staging` are kept as history.
 - Purpose: set the order in which the platform is built, with an explicit gate between phases, the cost gates, and
   the cross-repository hand-offs to `atlas` (frontend) and `atlas-microservices` (backend).
 - Maps the cross-repository phases P0–P11 in `atlas` `docs/plan/IMPLEMENTATION-ROADMAP.md` onto the backlog in
@@ -20,11 +24,11 @@
   no rendered `Secret`), shellcheck, yamllint, `docker compose config`.
 - **Cost gate:** no Azure resource is created before the owner explicitly approves Phase 3 and the subscription
   budget with alerts exists (INF-3.1 first). Prices are re-checked before each resource is created.
-- **Exposure gate:** dev and staging stay allow-listed (NSG or tunnel) until Phase 9 authentication exists; prod
+- **Exposure gate:** test stays allow-listed (NSG or tunnel) until Phase 9 authentication exists; prod
   only after the Phase 9 exit criteria.
 - GitOps only: the cluster state changes through this repository and Argo CD, never by `kubectl apply` outside the
   documented bootstrap runbook. No secrets in Git (ESO pulls from Key Vault).
-- Images are pinned by tag **and** digest; `latest` is never deployed. Staging and prod sync manually.
+- Images are pinned by tag **and** digest; `latest` is never deployed. Prod syncs manually; test syncs automatically.
 - Tools and actions are pinned (versions and checksums or commit SHAs); permissive licences only, recorded in
   `THIRD-PARTY-NOTICES.md`.
 
@@ -55,39 +59,40 @@ BE-1.14/1.15, which closes repo P1).
 an automated bump PR here that passes `manifests-ci`. **Status 2026-11-27:** met for both (backend #7, frontend #8:
 `atlas-frontend:main-14311115909a` merged into `environments/dev` after `manifests-ci`).
 
-### Phase 3 — Non-prod platform and dev environment (creates paid resources)
+### Phase 3 — Shared Azure platform and test stage (creates paid resources)
 
 **Needs explicit owner approval** (≈ 61 EUR/month in the free year, ADR-0009) and the region confirmed. Order is
 fixed: the budget comes first.
 
 | ID | Item | Depends on | Status |
 |---|---|---|---|
-| INF-3.1 | Azure free account (pay-as-you-go within 30 days), budget 75 EUR with 50/80/100 % and anomaly alerts, `rg-atlas-nonprod` with tags | owner approval | open |
+| INF-3.1 | Azure free account (pay-as-you-go within 30 days), budget 75 EUR with 50/80/100 % and anomaly alerts, `rg-atlas` with tags | owner approval | open |
 | INF-3.2 | Azure DNS public zone for the owner's domain; Private DNS zone for PostgreSQL | INF-3.1, domain | open |
 | INF-3.3 | Cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager) on the B2as_v2 VM; NSG allow-list | INF-3.1 | open |
-| INF-3.4 | Non-prod PostgreSQL Flexible Server (`atlas_dev`, `atlas_staging`, separate logins, not public) | INF-3.2 | open |
-| INF-3.5 | Non-prod Key Vault + `atlas-dev-secrets` (SecretStore, ExternalSecrets); AppProject whitelist update | INF-3.3, ADR-0005 | open |
-| INF-3.6 | TLS: ClusterIssuer (DNS-01) + `atlas-tls` for dev; `ingressClassName` set | INF-3.2, INF-3.3 | open |
-| INF-3.7 | Apply the AppProject and `atlas-dev`; first automated sync; verify probes and NetworkPolicies on the real controller | INF-3.4…3.6, Gate 2 | open |
+| INF-3.4 | PostgreSQL Flexible Server (database `atlas_test` + login now, `atlas_prod` in INF-9.3; not public) | INF-3.2 | open |
+| INF-3.5 | Key Vault `kv-atlas-test` + `atlas-test-secrets` (SecretStore, ExternalSecrets); AppProject whitelist update | INF-3.3, ADR-0005 | open |
+| INF-3.6 | TLS: ClusterIssuer (DNS-01) + `atlas-tls` for test; `ingressClassName` set; Ingress IP allow-list for test | INF-3.2, INF-3.3 | open |
+| INF-3.7 | Apply the AppProject and `atlas-test`; first automated sync; verify probes and NetworkPolicies on the real controller | INF-3.4…3.6, Gate 2 | open |
 
-**Gate 3:** `atlas-dev` is synced and healthy from Git, serves the frontend and `/api` over TLS to allow-listed
+**Gate 3:** `atlas-test` is synced and healthy from Git, serves the frontend and `/api` over TLS to allow-listed
 clients, reads its secrets from Key Vault, and the actual monthly run rate is within the budget.
 
-### Phase 4 — Staging and promotion
+### Phase 4 — Acceptance on test and promotion
 
 Needs Gate 3 and backend Gate 3 (real endpoints and OpenAPI snapshot).
 
 | ID | Item | Depends on | Status |
 |---|---|---|---|
 | INF-4.1 | `openapi-publish.yml` in `atlas-microservices` (BE-4.1) | backend Gate 3 | open |
-| INF-4.2 | `atlas-staging` live (manual sync) with secrets and TLS | Gate 3 | open |
-| INF-4.3 | PostSync smoke-test Job for staging (AppProject allows `batch/Job`) | INF-4.2 | open |
-| INF-4.4 | `promote.yml`: promotion PR copying tag and digest dev → staging (later staging → prod) | INF-4.2 | open |
-| INF-4.5 | e2e suite runs against staging with the agreed access model (backend R-2, BE-4.5; `atlas` F4-6) | INF-4.3, BE-4.5 | open |
-| INF-4.6 | Rollback runbook + drill in staging (revert promotion, sync, verify) | INF-4.4 | open |
+| INF-4.2 | ~~`atlas-staging` live~~ | Gate 3 | retired 2026-11-30 (ADR-0010): test takes the acceptance role |
+| INF-4.3 | PostSync smoke-test Job for test (AppProject allows `batch/Job`) | Gate 3 | open |
+| INF-4.4 | `promote.yml`: promotion PR copying tag and digest test → prod | Gate 3 | open |
+| INF-4.5 | e2e suite runs against test with the agreed access model (backend R-2, BE-4.5; `atlas` F4-6) | INF-4.3, BE-4.5 | open |
+| INF-4.6 | Rollback runbook + drill in test (revert promotion, sync, verify) | INF-4.4 | open |
 | INF-4.7 | Rendered-manifest diff on `atlas-infra` PRs | — (can start any time after Gate 1) | open |
 
-**Gate 4:** repo phase-4 gate: e2e green in staging; promotion and rollback rehearsed; no demo-only data.
+**Gate 4:** repo phase-4 gate: e2e green in test; promotion and rollback rehearsed; no demo data outside `local`
+(local stack: backend profile `local`, `local/stack.sh`; done 2026-11-30).
 
 ### Phases 5–8 — No planned infrastructure work
 
@@ -98,17 +103,17 @@ Artifact storage for exports (Phase 7) only if the export renderer needs it; dec
 | ID | Item |
 |---|---|
 | INF-9.1 | Identity provider integrated (Entra External ID external tenant, sign-up disabled); no unauthenticated public route |
-| INF-9.2 | Prod namespace on the shared VM: ResourceQuota on `atlas-dev`/`atlas-staging`, PriorityClass for prod |
-| INF-9.3 | Prod PostgreSQL (35-day PITR), prod Key Vault, public TLS, HSTS/redirect; budget raised to 125 EUR |
+| INF-9.2 | Prod namespace on the shared VM: ResourceQuota on `atlas-test`, PriorityClass for prod |
+| INF-9.3 | Database `atlas_prod` + login on the shared server (35-day PITR), prod Key Vault, public TLS, HSTS/redirect; budget reviewed (110 EUR after month 12) |
 | INF-9.4 | Uptime check of prod `/healthz` |
-| INF-9.5 | Migration PreSync Job with a separate DDL role (staging first, then prod); backend migrate-only mode (ADR-0008) |
+| INF-9.5 | Migration PreSync Job with a separate DDL role (test first, then prod); backend migrate-only mode (ADR-0008) |
 | INF-9.6 | Weekly `pg_dump` to Blob Cool; restore drill completed and timed; backup/restore runbook |
 | INF-9.7 | Runbooks: secret rotation, teardown, cluster rebuild (rehearsed) |
 | INF-9.8 | Threat model review; scans gating with a documented exception process |
 | INF-9.9 | Cost cleanup automation; first prod promotion (digest-pinned, manual sync) |
 
 **Gate 9:** prod reachable only through authentication; restore drill within RTO ≤ 4 h; first prod promotion done
-from a staging-verified digest.
+from a test-verified digest.
 
 ### Phase 10 — Mobile release
 
@@ -127,18 +132,18 @@ from a staging-verified digest.
 | ADR-0007 accepted (INF-2.0, 2026-11-27) | `atlas` F2-12 and backend BE-2.4 done |
 | Shared scanner decision (INF-2.0) | aligns `atlas` F2-11 (Trivy) and backend BE-1.13 |
 | GitHub App + bump PRs (INF-2.3) | done with `atlas` F2-12 and BE-2.4 |
-| `atlas-dev` live (INF-3.7) | first deployed backend + frontend; needs Gate 2 images |
-| Staging + e2e (INF-4.2…4.5) | needs backend Gate 3 and BE-4.5; closes `atlas` Gate 9 (F4-6 in staging) |
+| `atlas-test` live (INF-3.7) | first deployed backend + frontend; needs Gate 2 images |
+| Test + e2e (INF-4.3…4.5) | needs backend Gate 3 and BE-4.5; closes `atlas` Gate 9 (F4-6 in test) |
 | Prod identity (INF-9.1) | with backend Phase 9 BFF; lets `atlas` set `auth: true` |
 
 **Critical path:** INF-1.10/1.11 → INF-2.0 (owner ADR review) → INF-2.1…2.3 → owner approval of Phase 3 →
-INF-3.1 → INF-3.7 → INF-4.2 → INF-4.5 (staging e2e, shared with backend BE-4.5 and `atlas` F4-6).
+INF-3.1 → INF-3.7 → INF-4.3 → INF-4.5 (test e2e, shared with backend BE-4.5 and `atlas` F4-6).
 
 ## 4. Decisions
 
 Accepted: ADR-0001, ADR-0002 (GitOps, Argo CD, Kustomize, separate repo), ADR-0003 (k3s on one B2as_v2 VM, prod as
-a namespace), ADR-0004 (PostgreSQL Flexible Server B1ms, two servers), ADR-0007 (GHCR, image publishing and
-promotion; dev bump PRs auto-merge, 2026-11-27), ADR-0009 (Azure services and free tier);
+a namespace), ADR-0004 (PostgreSQL Flexible Server B1ms; one shared server since ADR-0010), ADR-0007 (GHCR, image publishing and
+promotion; dev bump PRs auto-merge, 2026-11-27), ADR-0009 (Azure services and free tier), ADR-0010 (stages local, test, prod; 2026-11-30);
 identity provider Microsoft Entra External ID (2026-11-12).
 
 ### 4.1 Open decisions to settle before the phase that needs them
@@ -150,7 +155,7 @@ identity provider Microsoft Entra External ID (2026-11-12).
 | ADR-0005 secrets | Key Vault + ESO; VM managed identity as fallback to workload identity | Phase 3 |
 | ADR-0006 frontend hosting | nginx container behind the same Ingress | Phase 3 |
 | Region and domain | Germany West Central; owner-chosen domain with Azure DNS + DNS-01 | Phase 3 |
-| Staging access before Phase 9 (backend R-2) | NSG allow-list plus a staging-only Entra app registration for e2e | Phase 4 |
+| Test access before Phase 9 (backend R-2) | Ingress IP allow-list plus a test-only Entra app registration for e2e | Phase 4 |
 | ADR-0008 migration execution | Start-up Flyway until Phase 9; PreSync Job with a DDL role after | Phase 9 |
 
 ## 5. Risks
@@ -159,7 +164,7 @@ See PLAN-INFRASTRUCTURE-CICD § Risks for the full list. The ones that drive thi
 
 - **Cost overrun / forgotten resources:** budget first (INF-3.1), tagging, teardown runbook, cleanup automation in
   Phase 9.
-- **Exposure before authentication:** allow-list dev and staging; prod only after Gate 9.
-- **Single shared node (accepted, ADR-0003):** non-prod quotas and prod priority in Phase 9; rehearsed rebuild.
-- **Staging e2e needs auth (backend R-2):** decide the staging access model before INF-4.5.
+- **Exposure before authentication:** allow-list test; prod only after Gate 9.
+- **Single shared node (accepted, ADR-0003):** test quota and prod priority in Phase 9; rehearsed rebuild.
+- **Test e2e needs auth (backend R-2):** decide the test access model before INF-4.5.
 - **Free year ends (month 13):** budget raised and reminder at month 12.

@@ -4,7 +4,7 @@
 
 ## Type of change
 
-- [ ] Image promotion (tag/digest bump) — environment: `dev` / `staging` / `prod`
+- [ ] Image promotion (tag/digest bump) — stage: `test` / `prod`
 - [ ] Manifest / overlay change
 - [ ] Argo CD project / application change
 - [ ] Local stack (`local/`)
@@ -14,7 +14,7 @@
 ## Promotion checklist (image bumps only)
 
 - [ ] Image reference is an immutable version tag (never `latest`); prod also pins `@sha256:` digest
-- [ ] The same tag + digest was deployed and verified in the previous environment (dev → staging → prod)
+- [ ] The same tag + digest was deployed and verified in the previous stage (test → prod)
 - [ ] Database migrations in this release are backward-compatible (expand/contract, see ADR-0008)
 - [ ] Rollback target (previous tag + digest) noted below
 
@@ -28,4 +28,4 @@ Rollback target:
 - [ ] Security implications considered (RBAC, NetworkPolicy, securityContext, exposure)
 - [ ] Deployment/rollback implications described
 - [ ] Docs, runbooks, or ADRs updated where behaviour or decisions changed
-- [ ] Nothing is synced to `staging`/`prod` until this PR is approved and merged; then sync manually in Argo CD
+- [ ] Nothing is synced to `prod` until this PR is approved and merged; then sync manually in Argo CD

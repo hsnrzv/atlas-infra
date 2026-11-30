@@ -57,10 +57,10 @@ frontend, mirroring the Kubernetes Ingress. Everything binds to `127.0.0.1` only
 ```bash
 scripts/validate.sh                                  # render every overlay, image policy, kubeconform (if installed)
 REQUIRE_KUBECONFORM=1 scripts/validate.sh            # what CI runs: fail if kubeconform is missing
-kubectl kustomize environments/dev                   # inspect one rendered environment
+kubectl kustomize environments/test                  # inspect one rendered environment
 docker compose -f local/compose.yaml config -q       # validate the compose file
 yamllint --strict -c .yamllint.yaml .                # YAML style (CI)
-shellcheck scripts/*.sh                              # shell lint (CI)
+shellcheck scripts/*.sh local/*.sh                    # shell lint (CI)
 ```
 
 `scripts/validate.sh` fails on: render errors, images without an explicit tag, any `latest` tag, prod images that are
@@ -76,11 +76,11 @@ apps/
   ingress/base/            Ingress: /api -> atlas-backend, / -> atlas-frontend, TLS secret `atlas-tls`
   namespace-baseline/base/ default-deny ingress NetworkPolicy for every environment namespace
 environments/
-  dev/ staging/ prod/      overlays: Namespace (Pod Security `restricted`), replicas, resources, host, image pins
+  test/ prod/              overlays: Namespace (Pod Security `restricted`), replicas, resources, host, image pins
 argocd/
-  projects/atlas.yaml      AppProject: this repo only, three namespaces, whitelisted kinds
-  applications/            atlas-dev (automated sync), atlas-staging and atlas-prod (manual sync)
-local/                     Docker Compose full stack + edge nginx config
+  projects/atlas.yaml      AppProject: this repo only, two namespaces, whitelisted kinds
+  applications/            atlas-test (automated sync) and atlas-prod (manual sync)
+local/                     Docker Compose full stack (local stage, demo data) + edge nginx config + stack.sh
 policies/                  policy checks (what is enforced now, what is planned)
 scripts/validate.sh        render + validate all overlays
 docs/
@@ -94,23 +94,25 @@ There is intentionally no `apps/postgres/`: production PostgreSQL is assumed to 
 (Azure Database for PostgreSQL Flexible Server, [ADR-0004](docs/adr/0004-database-hosting.md), Proposed). A
 self-hosted database would only be added there together with a tested backup/restore runbook.
 
-## Environments
+## Stages
 
-| Environment | Where | Namespace | Argo CD sync | Replicas (backend/frontend) |
-|---|---|---|---|---|
-| `local` | Docker Compose on a developer machine | — | — | 1/1 |
-| `dev` | shared cluster (platform open) | `atlas-dev` | automated, prune + self-heal | 1/1 |
-| `staging` | shared cluster (platform open) | `atlas-staging` | manual | 1/1 |
-| `prod` | isolated as strongly as budget allows | `atlas-prod` | manual | 2/2 (+ PodDisruptionBudgets) |
+There are three stages ([ADR-0010](docs/adr/0010-three-stages-local-test-prod.md)). Test and prod share one Azure
+setup: one k3s VM, one PostgreSQL Flexible Server with a database per stage, and a Key Vault per stage.
 
-Namespaces are organisational boundaries, not a complete security boundary; sharing one cluster between environments
+| Stage | Where | Namespace | Argo CD sync | Replicas (backend/frontend) | Demo data |
+|---|---|---|---|---|---|
+| `local` | developer machine: Docker Compose (`local/stack.sh up`) or the sibling repos' own dev servers | — | — | 1/1 | yes (backend profile `local`) |
+| `test` | shared Azure k3s VM | `atlas-test` | automated, prune + self-heal | 1/1 | no |
+| `prod` | shared Azure k3s VM | `atlas-prod` | manual | 2/2 (+ PodDisruptionBudgets) | no |
+
+Namespaces are organisational boundaries, not a complete security boundary; sharing one cluster between stages
 is a documented cost trade-off, not equivalent to separate clusters.
 
 ## Promotion flow (summary)
 
-`PR → CI → merge to main → image published to GHCR → automated PR bumps dev tag → Argo CD auto-syncs dev →
-integration tests → release tag → PR promotes the same tag+digest to staging → manual sync → PR promotes to prod
-(digest-pinned, CODEOWNERS review) → manual sync`.
+`PR → CI → merge to main → image published to GHCR → automated PR bumps the test tag → Argo CD auto-syncs test →
+integration and E2E tests → release tag → PR promotes the same tag+digest to prod (digest-pinned, CODEOWNERS
+review) → manual sync`.
 
 Production is never deployed because a feature branch merged. Full details:
 [docs/plan/PLAN-INFRASTRUCTURE-CICD.md](docs/plan/PLAN-INFRASTRUCTURE-CICD.md) and

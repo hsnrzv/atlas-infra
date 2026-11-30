@@ -3,6 +3,7 @@
 - Status: Accepted (2026-11-12, amended: prod runs as a namespace on the same VM; see Decision item 2)
 - Date: 2026-11-12
 - Deciders: Repository owner (@hsnrzv); platform engineering (recommendation)
+- Amended by [ADR-0010](0010-three-stages-local-test-prod.md) (2026-11-30): the VM hosts the namespaces `atlas-test` and `atlas-prod`; `atlas-dev` and `atlas-staging` are retired.
 
 ## Context
 

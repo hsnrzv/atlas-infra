@@ -7,7 +7,8 @@ resources:
   - service.yaml
   - networkpolicy.yaml
 
-# Non-secret configuration only. Environment overlays merge their values (behavior: merge); the name hash
+# Non-secret configuration only. Stage overlays (test, prod) merge their values (behavior: merge) and always set
+# SPRING_PROFILES_ACTIVE; the base never uses `local` (development identity and demo data). The the name hash
 # suffix rolls the Deployment whenever the configuration changes. Database credentials and the JDBC URL
 # live in the `atlas-backend-db` Secret, which is never committed (README.md#secrets-contract).
 configMapGenerator:
@@ -18,4 +19,4 @@ configMapGenerator:
         app.kubernetes.io/component: backend
         app.kubernetes.io/part-of: ikigai-atlas
     literals:
-      - SPRING_PROFILES_ACTIVE=dev
+      - SPRING_PROFILES_ACTIVE=test

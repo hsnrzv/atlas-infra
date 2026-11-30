@@ -1,30 +1,31 @@
 # Contributing to atlas-infra
 
-This repository is the single source of truth for what runs in every IKIGAI ATLAS environment. Treat every change
+This repository is the single source of truth for what runs in every IKIGAI ATLAS stage (`local`, `test`, `prod`;
+[ADR-0010](docs/adr/0010-three-stages-local-test-prod.md)). Treat every change
 as a deployment change.
 
 ## Workflow
 
-- **Trunk-based development.** `main` is always deployable to `dev`. Work on short-lived branches and merge via pull
+- **Trunk-based development.** `main` is always deployable to `test`. Work on short-lived branches and merge via pull
   request within a day or two:
   - `feat/…` new infrastructure capability (e.g. `feat/external-secrets`)
   - `fix/…` corrections (e.g. `fix/backend-probe-timeout`)
   - `docs/…` documentation, runbooks, ADRs
-  - `chore/…` tooling, dependency bumps, image promotions (e.g. `chore/promote-backend-1.4.0-staging`)
-- **Conventional Commits** for commit messages and PR titles, e.g. `feat(argocd): add atlas-staging application`,
+  - `chore/…` tooling, dependency bumps, image promotions (e.g. `chore/promote-backend-1.4.0-prod`)
+- **Conventional Commits** for commit messages and PR titles, e.g. `feat(argocd): add atlas-test application`,
   `chore(prod): promote atlas-backend 1.4.0`, `docs(adr): propose k3s platform`.
 - No direct pushes to `main`; branch protection requires the `manifests-ci` check and a CODEOWNERS review.
 
 ## Promotion rules
 
-| Environment | How a change arrives | How it is applied |
+| Stage | How a change arrives | How it is applied |
 |---|---|---|
-| `dev` | PR merged to `main` (including automated image-bump PRs from the backend/frontend container workflows) | Argo CD **automated** sync with prune and self-heal |
-| `staging` | reviewed PR that copies the tag **and digest** already verified in `dev` into `environments/staging` | **manual** Argo CD sync by an operator |
-| `prod` | reviewed PR (CODEOWNERS) that copies the tag and digest verified in `staging` into `environments/prod`; digest pinning is mandatory | **manual** Argo CD sync by an operator, after a final check |
+| `local` | not deployed from this repository; `local/stack.sh up` builds the sibling checkouts | Docker Compose on the developer machine |
+| `test` | PR merged to `main` (including automated image-bump PRs from the backend/frontend container workflows) | Argo CD **automated** sync with prune and self-heal |
+| `prod` | reviewed PR (CODEOWNERS) that copies the tag **and digest** verified in `test` into `environments/prod`; digest pinning is mandatory | **manual** Argo CD sync by an operator, after a final check |
 
-- Promote the *same* image (identical digest) from environment to environment; never rebuild for a later stage.
-- One environment per promotion PR, so each step is reviewable and revertible on its own.
+- Promote the *same* image (identical digest) from test to prod; never rebuild for a later stage.
+- One stage per promotion PR, so each step is reviewable and revertible on its own.
 - Rollback = revert the promotion PR (or open a PR pinning the previous tag + digest), then sync. Database migrations
   must be backward compatible across the deployment window (expand/contract; see
   [ADR-0008](docs/adr/0008-database-migration-execution.md)), so the previous version keeps working.

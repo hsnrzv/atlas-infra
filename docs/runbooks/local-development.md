@@ -1,7 +1,7 @@
 # Runbook: local development (full stack)
 
-- Scope: the `local` environment, i.e. `local/compose.yaml` on a developer machine. There is no cloud or cluster
-  access.
+- Scope: the `local` stage ([ADR-0010](../adr/0010-three-stages-local-test-prod.md)), i.e. `local/compose.yaml` on a
+  developer machine, with demo data and the backend's development identity. There is no cloud or cluster access.
 - Owner: @hsnrzv. Last verified: 2026-11-12. Docker Desktop with Compose v2 on macOS; both sibling Dockerfiles built;
   all four services healthy; edge routes checked with `curl`.
 
@@ -23,7 +23,14 @@
 
 ## Start, check, stop
 
-Run every command from the `atlas-infra` repository root.
+Run every command from the `atlas-infra` repository root. The short way:
+
+```bash
+local/stack.sh up      # build, start, wait until healthy, import the demo data, list the local user's goals
+local/stack.sh down    # stop; keeps the database
+```
+
+Step by step with plain Compose:
 
 ```bash
 docker compose -f local/compose.yaml up --build -d
@@ -33,6 +40,7 @@ curl -fsS http://127.0.0.1:8000/ | grep -o '<title>[^<]*</title>'   # frontend t
 curl -fsS http://127.0.0.1:8000/actuator/health                     # {"groups":["liveness","readiness"],"status":"UP"}
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:8000/api/v1/unknown
 #   404 application/problem+json   -> /api reached the backend (an nginx 404 would be text/html)
+curl -fsS http://127.0.0.1:8000/api/v1/goals                        # registers local-user; demo data: one sample goal
 
 docker compose -f local/compose.yaml down          # stop; keeps the database volume
 ```
@@ -49,7 +57,7 @@ The startup order is enforced by health checks: `postgres` (`pg_isready`) → `b
 | Open a SQL shell | `docker compose -f local/compose.yaml exec postgres psql -U atlas -d atlas` |
 | Show applied Flyway migrations | `docker compose -f local/compose.yaml exec postgres psql -U atlas -d atlas -c 'select version, description, success from atlas.flyway_schema_history'` |
 | Connect from a host tool | `psql "postgresql://atlas:atlas@127.0.0.1:${ATLAS_DB_PORT:-5432}/atlas"` |
-| Run with a different backend profile | `ATLAS_BACKEND_PROFILE=staging docker compose -f local/compose.yaml up -d backend` (never `local`, see `local/README.md`) |
+| Start without demo data | `local/stack.sh reset && ATLAS_DEMO_DATA_ENABLED=false local/stack.sh up` (the backend profile is always `local`) |
 
 ## Reset the local database
 
@@ -60,6 +68,9 @@ re-migrated by Flyway on the next backend start:
 docker compose -f local/compose.yaml down -v    # removes containers, network AND the database volume
 docker compose -f local/compose.yaml up -d
 ```
+
+`local/stack.sh reset` followed by `local/stack.sh up` does the same and imports the demo data again on the first
+request.
 
 `down -v` deletes all local data irreversibly. The data is throwaway by definition; never put real personal data into
 the local stack.

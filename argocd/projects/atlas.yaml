@@ -6,16 +6,14 @@ metadata:
   labels:
     app.kubernetes.io/part-of: ikigai-atlas
 spec:
-  description: IKIGAI ATLAS application environments (dev, staging, prod).
+  description: IKIGAI ATLAS application stages on Azure (test, prod; ADR-0010).
   # Only this repository may be used as a source; images are referenced from manifests, not Git.
   sourceRepos:
     - https://github.com/hsnrzv/atlas-infra.git
-  # Only the three ATLAS namespaces on the cluster Argo CD runs in.
+  # Only the two ATLAS namespaces on the cluster Argo CD runs in.
   destinations:
     - server: https://kubernetes.default.svc
-      namespace: atlas-dev
-    - server: https://kubernetes.default.svc
-      namespace: atlas-staging
+      namespace: atlas-test
     - server: https://kubernetes.default.svc
       namespace: atlas-prod
   # Cluster-scoped: only the environment Namespace objects (environments/<env>/namespace.yaml).

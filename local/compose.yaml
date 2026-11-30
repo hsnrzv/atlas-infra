@@ -1,7 +1,12 @@
 # IKIGAI ATLAS - local full stack (LOCAL DEVELOPMENT ONLY).
 #
-#   docker compose -f local/compose.yaml up --build      # from the atlas-infra repository root
+#   local/stack.sh up                                    # build, start, wait, import the demo data
+#   docker compose -f local/compose.yaml up --build      # the same without the wait and the check
 #   open http://127.0.0.1:8000
+#
+# The backend always runs the `local` stage (Spring profile `local`): development identity (no login) and demo
+# data. The demo data (one sample goal) is created by the backend itself when the first request registers the
+# local user; it exists only in this stack, never in test or prod, where the backend refuses to start with it.
 #
 # Builds the sibling repositories' Dockerfiles (../../atlas and ../../atlas-microservices relative to
 # this file; override with ATLAS_FRONTEND_DIR / ATLAS_BACKEND_DIR) and puts an `edge` nginx in front of
@@ -39,9 +44,11 @@ services:
       dockerfile: Dockerfile
     image: atlas-backend:local
     environment:
-      # `dev` (not `local`): the `local` profile starts spring-boot-docker-compose, which is only meant
-      # for `./mvnw spring-boot:run` on a developer machine. `dev` also gives structured JSON logs.
-      SPRING_PROFILES_ACTIVE: ${ATLAS_BACKEND_PROFILE:-dev}
+      # Always the `local` stage: development identity and demo data (refused by the backend in test/prod). The
+      # image does not contain spring-boot-docker-compose, so the datasource below is used, not compose.yaml.
+      SPRING_PROFILES_ACTIVE: local
+      # `false` gives an empty account (after `local/stack.sh reset`).
+      ATLAS_DEMO_DATA_ENABLED: ${ATLAS_DEMO_DATA_ENABLED:-true}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/atlas
       SPRING_DATASOURCE_USERNAME: atlas # LOCAL ONLY
       SPRING_DATASOURCE_PASSWORD: atlas # LOCAL ONLY
