@@ -3,6 +3,7 @@
 - Status: Accepted (2026-11-27)
 - Date: 2026-11-12
 - Deciders: Repository owner (@hsnrzv); platform engineering (recommendation)
+- Amended by [ADR-0010](0010-three-stages-local-test-prod.md) (2026-11-30): the automated bump PRs target `environments/test`; promotion is test → prod.
 
 ## Context
 

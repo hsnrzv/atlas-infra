@@ -3,6 +3,7 @@
 - Status: Accepted (2026-11-12)
 - Date: 2026-11-12
 - Deciders: Repository owner (@hsnrzv); platform engineering (recommendation)
+- Amended by [ADR-0010](0010-three-stages-local-test-prod.md) (2026-11-30): one Flexible Server holds the databases `atlas_test` and `atlas_prod` (separate logins); a separate prod server is the upgrade path.
 
 ## Context
 

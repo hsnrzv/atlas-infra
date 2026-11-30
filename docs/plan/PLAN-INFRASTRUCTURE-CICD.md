@@ -56,7 +56,7 @@
 
 **In scope (atlas-infra):**
 - the local full-stack Docker Compose setup;
-- Kubernetes manifests (Kustomize bases and overlays for `dev`, `staging`, `prod`);
+- Kubernetes manifests (Kustomize bases and overlays for `test` and `prod`);
 - the Argo CD AppProject and Applications;
 - manifest validation and policy checks, and the infra CI workflow;
 - runbooks, the cost comparison and infrastructure ADRs;
@@ -95,19 +95,20 @@
 
 | Environment | Purpose (§15.1) | Runs on | Namespace | Database | Sync | Exposure |
 |---|---|---|---|---|---|---|
-| `local` | developer machine, integration of all parts | Docker Compose (`local/compose.yaml`) | — | `postgres:18.6-alpine` container, password `atlas` (local only) | — | `127.0.0.1` only |
-| `dev` | shared integration of every `main` commit | the k3s VM ([ADR-0003](../adr/0003-kubernetes-platform.md)) | `atlas-dev` | non-prod Flexible Server, database `atlas_dev` | Argo CD automated (prune + self-heal) | allow-listed IPs or tunnel until Phase 9 |
-| `staging` | release candidates, E2E acceptance (Phase 4 exit) | the k3s VM | `atlas-staging` | non-prod Flexible Server, database `atlas_staging` | Argo CD manual | allow-listed IPs or tunnel until Phase 9 |
-| `prod` | user data | the same k3s VM, from Phase 9 (accepted risk, ADR-0003) | `atlas-prod` | prod Flexible Server, database `atlas` | Argo CD manual | public HTTPS, authentication required |
+| `local` | development; the only stage with demo data (backend profile `local`) | Docker Compose (`local/compose.yaml`, `local/stack.sh`) or the sibling repos' dev servers | — | `postgres:18.6-alpine` container, password `atlas` (local only) | — | `127.0.0.1` only |
+| `test` | integration of every `main` commit, E2E acceptance (Phase 4 exit), release candidates | the k3s VM ([ADR-0003](../adr/0003-kubernetes-platform.md)) | `atlas-test` | shared Flexible Server, database `atlas_test` | Argo CD automated (prune + self-heal) | allow-listed IPs or tunnel until Phase 9 |
+| `prod` | user data | the same k3s VM, from Phase 9 (accepted risk, ADR-0003) | `atlas-prod` | shared Flexible Server, database `atlas_prod` | Argo CD manual | public HTTPS, authentication required |
 
-- `dev`, `staging` and (from Phase 9) `prod` share one cluster as namespaces. This is a documented cost trade-off
+- Three stages since 2026-11-30 ([ADR-0010](../adr/0010-three-stages-local-test-prod.md)); `dev` and `staging` are
+  retired.
+- `test` and (from Phase 9) `prod` share one cluster as namespaces. This is a documented cost trade-off
   that the owner accepted on 2026-11-12: namespaces are organisational boundaries, not a complete security boundary
   (§15.1).
 - Prod is isolated where it matters most, and a separate prod VM remains the upgrade path
   ([ADR-0003](../adr/0003-kubernetes-platform.md)):
-  - its own PostgreSQL server and Key Vault;
+  - its own database and login (on the shared server, ADR-0010) and its own Key Vault;
   - manual sync;
-  - from Phase 9, a ResourceQuota on the non-prod namespaces and a higher PriorityClass for prod.
+  - from Phase 9, a ResourceQuota on the test namespace and a higher PriorityClass for prod.
 - Every namespace has the Pod Security Admission `restricted` profile and a default-deny ingress NetworkPolicy.
 
 ```mermaid
@@ -115,16 +116,15 @@ flowchart LR
   dev_user["Owner (browser / mobile)"] -->|HTTPS| ing
   dev_user -. "sign-in (Phase 9)" .-> idp["Microsoft Entra External ID"]
   subgraph vm["k3s VM Standard_B2as_v2 (ADR-0003)"]
-    ing["Traefik Ingress"] --> fe_dev["atlas-dev: frontend"] & be_dev["atlas-dev: backend"]
-    ing --> fe_stg["atlas-staging: frontend"] & be_stg["atlas-staging: backend"]
+    ing["Traefik Ingress"] --> fe_t["atlas-test: frontend"] & be_t["atlas-test: backend"]
     ing --> fe_p["atlas-prod: frontend<br/>(Phase 9)"] & be_p["atlas-prod: backend<br/>(Phase 9)"]
     argo["Argo CD"]
   end
-  be_dev & be_stg --> pg_np[("PostgreSQL Flexible Server B1ms (non-prod)")]
-  be_p --> pg_p[("PostgreSQL Flexible Server B1ms (prod, Phase 9)")]
+  be_t --> pg[("PostgreSQL Flexible Server B1ms<br/>atlas_test + atlas_prod (ADR-0010)")]
+  be_p --> pg
   argo -->|pull| git["GitHub: atlas-infra"]
   vm -->|pull images| ghcr["GHCR"]
-  kv["Azure Key Vault (non-prod, prod)"] -.->|External Secrets| vm
+  kv["Azure Key Vault (test, prod)"] -.->|External Secrets| vm
 ```
 
 ## Infrastructure components
@@ -132,12 +132,12 @@ flowchart LR
 | Component (§15.3) | Proposed choice | Status 2026-11-12 | Decision record |
 |---|---|---|---|
 | Azure account | free account, upgraded to pay-as-you-go within 30 days; budget first | Accepted; not created (Phase 3) | [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
-| Kubernetes cluster | k3s on one Azure VM Standard_B2as_v2 for dev, staging and prod (namespaces) | Accepted; not created | [ADR-0003](../adr/0003-kubernetes-platform.md) |
+| Kubernetes cluster | k3s on one Azure VM Standard_B2as_v2 for test and prod (namespaces) | Accepted; not created | [ADR-0003](../adr/0003-kubernetes-platform.md) |
 | Argo CD | upstream Argo CD (latest release v3.6.1 on 2026-11-04), version pinned at bootstrap | AppProject and Applications written, not applied | [ADR-0002](../adr/0002-gitops-argocd-kustomize-separate-infra-repo.md) (Accepted) |
 | Ingress controller + TLS | Traefik bundled with k3s; cert-manager (v1.21.3) with ACME DNS-01 | Ingress manifests written; controller and issuer Proposed | [§ TLS and ingress](#tls-and-ingress) |
 | Frontend serving | nginx-unprivileged container behind the same Ingress | manifests written | [ADR-0006](../adr/0006-frontend-hosting.md) |
 | Backend | Spring Boot container | manifests written | — |
-| PostgreSQL | Azure Database for PostgreSQL Flexible Server, B1ms, PostgreSQL 18: non-prod server (free quota in year 1) and prod server; no `apps/postgres/` | Accepted; not created | [ADR-0004](../adr/0004-database-hosting.md) |
+| PostgreSQL | Azure Database for PostgreSQL Flexible Server, B1ms, PostgreSQL 18: one server (free quota in year 1) with databases `atlas_test` and `atlas_prod`; no `apps/postgres/` | Accepted; not created | [ADR-0004](../adr/0004-database-hosting.md), [ADR-0010](../adr/0010-three-stages-local-test-prod.md) |
 | Secret management | External Secrets Operator (v2.15.0) + Azure Key Vault | Proposed; Secret names and keys fixed | [ADR-0005](../adr/0005-secrets-management.md) |
 | Container registry | GHCR | Proposed; sibling workflows build but do not push | [ADR-0007](../adr/0007-image-publishing-and-promotion.md) |
 | Blob storage | General Purpose v2, Cool tier, for weekly prod `pg_dump` | Proposed (Phase 9) | [ADR-0004](../adr/0004-database-hosting.md) |
@@ -160,7 +160,7 @@ apps/
   ingress/base/            Ingress (/api -> backend, / -> frontend, TLS secret atlas-tls)
   namespace-baseline/base/ default-deny ingress NetworkPolicy
 environments/
-  dev|staging|prod/
+  test|prod/
     kustomization.yaml     namespace, labels, profile, image pins (images: newTag/digest)
     namespace.yaml         Namespace with Pod Security Admission `restricted`
     backend/               deployment patch (replicas, resources)
@@ -168,14 +168,14 @@ environments/
     ingress-patch.yaml     host per environment
     pdb.yaml               (prod only) PodDisruptionBudgets
 argocd/
-  projects/atlas.yaml      AppProject: source repo, 3 destination namespaces, kind whitelists
-  applications/            atlas-dev (automated), atlas-staging / atlas-prod (manual)
+  projects/atlas.yaml      AppProject: source repo, 2 destination namespaces, kind whitelists
+  applications/            atlas-test (automated), atlas-prod (manual)
 policies/README.md         enforced and planned policy checks
 scripts/validate.sh        render all overlays + image policy + no Secrets + kubeconform
-local/                     Docker Compose full stack + edge nginx
+local/                     Docker Compose full stack (local stage, demo data) + edge nginx + stack.sh
 ```
 
-`dev` pins the `main-<sha>` tag and digest set by the bump PRs. `staging` and `prod` use the explicit placeholder tag
+`test` pins the `main-<sha>` tag and digest set by the bump PRs. `prod` uses the explicit placeholder tag
 `0.0.0-unreleased` until the first release is promoted.
 `validate.sh` will reject `latest` or a missing tag. Prod additionally requires a digest for any tag other than that
 placeholder.
@@ -190,7 +190,7 @@ placeholder.
 | Separate config from secrets | [x] | ConfigMap `atlas-backend-config` for non-secret settings; Secret `atlas-backend-db` is referenced, never committed (`validate.sh` fails on any Secret). |
 | Network policies | [x] | Default-deny ingress per namespace. Backend: ingress from the ingress controller only; egress limited to DNS and PostgreSQL 5432. Frontend: ingress from the controller only; no egress. The controller namespace is `kube-system` (k3s Traefik). |
 | Persistent storage + backup for self-hosted PostgreSQL | n/a | Database is managed ([ADR-0004](../adr/0004-database-hosting.md)); backups in [§ Backup](#backup-restore-rporto). |
-| Migration ordering | [ ] Phase 9 | Startup Flyway today; PreSync Job for staging/prod before the first prod deploy ([ADR-0008](../adr/0008-database-migration-execution.md)). |
+| Migration ordering | [ ] Phase 9 | Startup Flyway today; PreSync Job for test/prod before the first prod deploy ([ADR-0008](../adr/0008-database-migration-execution.md)). |
 | Rollback incl. forward-compatible migrations | [~] | Documented (revert the promotion PR, then sync; expand/contract). Rollback runbook and drill in Phase 4. |
 | TLS and secure ingress | [~] | Ingress with TLS secret `atlas-tls`; issuer Proposed ([§ TLS and ingress](#tls-and-ingress)). |
 | PostgreSQL not public | [~] | Managed server with private access or firewall restricted to the cluster egress IP, TLS required (ADR-0004); no PostgreSQL Service is exposed in the cluster. |
@@ -204,13 +204,13 @@ placeholder.
   The frontend image itself returns 404 for `/api/` so routing mistakes are visible. `/actuator/*` is **not** routed
   by the Ingress; probes are in-cluster only. The local edge proxy additionally exposes `/actuator/health` for
   convenience, which is a documented difference.
-- **Hosts:** `dev.atlas.example.com`, `staging.atlas.example.com`, `atlas.example.com` are placeholders. The domain is
+- **Hosts:** `test.atlas.example.com` and `atlas.example.com` are placeholders. The domain is
   an open decision. The Azure DNS zone costs ≈ 0.45 €/month; the domain is bought from an external registrar
   ([ADR-0009](../adr/0009-azure-services-and-free-tier.md)).
 - **Controller:** Traefik bundled with k3s (proposed). `ingressClassName` stays unset, so the cluster default class is
   used, until ADR-0003 is accepted.
 - **Certificates (Proposed):** cert-manager with Let's Encrypt.
-  - Dev and staging are restricted to allow-listed IPs until Phase 9, and HTTP-01 challenges need inbound port 80
+  - Test is restricted to allow-listed IPs until Phase 9, and HTTP-01 challenges need inbound port 80
     from the internet. Therefore the recommended solver is **DNS-01 with Azure DNS**, authenticated by managed or
     workload identity.
   - HTTP-01 is acceptable for prod once it is public.
@@ -229,7 +229,8 @@ placeholder.
 `docker compose -f local/compose.yaml up --build -d` from this repository root builds both sibling Dockerfiles and
 starts four services:
 - `postgres` (`postgres:18.6-alpine`, local-only credentials, `pg_isready` healthcheck, named volume);
-- `backend` (profile `dev`, explicit `SPRING_DATASOURCE_*`, healthcheck on the readiness endpoint);
+- `backend` (profile `local`: development identity and demo data; explicit `SPRING_DATASOURCE_*`, healthcheck on the
+  readiness endpoint);
 - `frontend`;
 - `edge` (`nginx:1.30-alpine`) on `127.0.0.1:8000`, mirroring the Ingress routes.
 
@@ -245,7 +246,7 @@ Phase 9.
 | Workflow (§16) | Repository | State 2026-11-12 | Now does | Later (phase) |
 |---|---|---|---|---|
 | `frontend-ci.yml` | `atlas` | exists | PR + push `main`: `npm ci`, lockfile-registry check, design checks, ESLint, Stylelint, Prettier, Vitest, production build, Playwright, dependency review | Coverage gate; required status check on `main` (owner setting) |
-| `frontend-container.yml` | `atlas` | exists | Builds and smoke-tests the runtime image (health, SPA fallback, headers, API isolation), Trivy scan and SBOM; on `main` publishes `main-<sha>` to GHCR with provenance and SBOM attestations, scans the digest and opens the dev bump PR ([ADR-0007](../adr/0007-image-publishing-and-promotion.md); done 2026-11-27, F2-12) | Releases and staging/prod promotion |
+| `frontend-container.yml` | `atlas` | exists | Builds and smoke-tests the runtime image (health, SPA fallback, headers, API isolation), Trivy scan and SBOM; on `main` publishes `main-<sha>` to GHCR with provenance and SBOM attestations, scans the digest and opens the test bump PR ([ADR-0007](../adr/0007-image-publishing-and-promotion.md); done 2026-11-27, F2-12) | Releases and prod promotion |
 | `mobile-validation.yml` | `atlas` | not yet | — | Phase 10 (earlier if Capacitor platforms are added): Capacitor sync, Android build/test, iOS build/test on a macOS runner |
 | `mobile-release.yml` | `atlas` | not yet | — | Phase 10: manual, protected `release` environment ([§ Mobile release](#mobile-release-app-store-connect-165)) |
 | `backend-ci.yml` | `atlas-microservices` | exists | PR + push `main`: `./mvnw verify` (unit, Spring Modulith architecture, Testcontainers integration tests, with an assertion that they ran), test reports, dependency review | Coverage report and gate; migration compatibility test (N−1 app vs N schema) before Phase 9 |
@@ -271,24 +272,22 @@ The design is in [ADR-0007](../adr/0007-image-publishing-and-promotion.md) (Acce
    - The image is scanned. Fixable critical vulnerabilities fail the job.
    - `packages: write` is granted only to that job.
 2. The workflow opens or updates a PR in `atlas-infra` that sets `newTag` and `digest` for that image in
-   `environments/dev/kustomization.yaml`.
+   `environments/test/kustomization.yaml`.
    - It uses a GitHub App token scoped to `atlas-infra`.
-   - `manifests-ci` validates the PR. Auto-merge for dev-only bump PRs is an owner opt-in.
+   - `manifests-ci` validates the PR. Auto-merge for test-only bump PRs is enabled.
 3. A release adds a semantic version tag `X.Y.Z` to the **same digest**; the image is not rebuilt. `latest` is never
    pushed.
 
 ## Promotion flow, database migrations and rollback
 
 ```text
-PR → CI (app repo) → merge to main → image main-<sha> published → bot PR bumps dev in atlas-infra
-   → merge → Argo CD auto-syncs atlas-dev → integration/E2E checks on dev
-   → release tag X.Y.Z on the tested digest → PR "promote X.Y.Z to staging" (tag + digest) → review → merge
-   → manual sync atlas-staging → PostSync smoke test → E2E acceptance in staging
+PR → CI (app repo) → merge to main → image main-<sha> published → bot PR bumps test in atlas-infra
+   → merge → Argo CD auto-syncs atlas-test → PostSync smoke test → integration/E2E acceptance on test
+   → release tag X.Y.Z on the tested digest
    → PR "promote X.Y.Z to prod" (digest required, CODEOWNERS approval) → merge → manual sync atlas-prod → smoke test
 ```
 
-- **Explicit and auditable:** every environment change is a commit in `atlas-infra`, and staging/prod also require a
-  human sync. Prod is never deployed because a feature branch merged (§16.3/16.4).
+- **Explicit and auditable:** every stage change is a commit in `atlas-infra`, and prod also requires a human sync. Prod is never deployed because a feature branch merged (§16.3/16.4).
 - **Migrations (§16.4, [ADR-0008](../adr/0008-database-migration-execution.md)):**
   - Expand/contract across releases:
     1. add nullable or new elements;
@@ -299,13 +298,13 @@ PR → CI (app repo) → merge to main → image main-<sha> published → bot PR
   - Execution:
     - Phases 1–4: Flyway at application startup. This is safe with rolling updates only because of expand/contract,
       and concurrent replicas are serialised by Flyway's PostgreSQL advisory lock.
-    - Before the first prod deploy: staging and prod switch to an Argo CD **PreSync hook Job** that runs the same
+    - Before the first prod deploy: test and prod switch to an Argo CD **PreSync hook Job** that runs the same
       image in migrate-only mode with a DDL-owning role. The app then runs with a DML-only role and Flyway disabled.
   - Hook credentials come from a separate per-environment secrets Application synced first, because a PreSync hook
     runs before the Application's own resources.
 - **Sync phases and waves (planned; no wave annotations are set yet):**
   - Separate secrets Application first, so ExternalSecrets have produced their Secrets.
-  - Then `PreSync`: migration Job (staging/prod, Phase 9).
+  - Then `PreSync`: migration Job (test/prod, Phase 9).
   - Then `Sync`: ConfigMaps in wave `-1`; Deployments, Services and Ingress in wave `0`.
   - Then `PostSync`: smoke-test Job.
   - Argo CD orders by phase, then by wave in ascending order, and moves on only when the current wave is synced and
@@ -314,11 +313,11 @@ PR → CI (app repo) → merge to main → image main-<sha> published → bot PR
   1. Revert the promotion commit and manually sync. The previous image works against the expanded schema.
   2. If a migration itself is faulty, roll forward with a fix migration.
   3. Point-in-time restore is the last resort, because it loses writes made after the restore point.
-  - The rollback runbook and a staging drill are Phase 4 items.
+  - The rollback runbook and a drill in test are Phase 4 items.
 
 ## Secrets
 
-- The design is in [ADR-0005](../adr/0005-secrets-management.md) (Proposed): Azure Key Vault (one vault for non-prod,
+- The design is in [ADR-0005](../adr/0005-secrets-management.md) (Proposed): Azure Key Vault (one vault for test,
   one for prod) plus External Secrets Operator. Workload identity is preferred; the VM managed identity is the
   fallback on k3s.
 - Contracted Secrets:
@@ -343,7 +342,7 @@ This is the proposal for §21 item 11. Facts are from Microsoft Learn, accessed 
 - High availability (zone-redundant or same-zone) is only for the General Purpose and Memory Optimized tiers, not
   Burstable.
 
-| | Non-prod (dev, staging) | Prod |
+| | Test | Prod |
 |---|---|---|
 | Mechanism | Flexible Server PITR | Flexible Server PITR **plus** weekly encrypted `pg_dump` to Blob Storage (Cool, separate storage account, lifecycle policy, versioning/soft delete) |
 | Retention | 7 days (default) | PITR 35 days; logical dumps 12 weeks |
@@ -418,13 +417,13 @@ The full procedure is in [COST-COMPARISON.md](../architecture/COST-COMPARISON.md
 Rules for this plan:
 1. **The budget comes first.** Create a subscription budget (estimate + 20%), with alerts at 50/80/100% actual and
    100% forecast, plus cost anomaly alerts, **before** the first resource exists.
-2. One resource group per environment group (`rg-atlas-nonprod`, `rg-atlas-prod`), with tags `project`,
-   `environment`, `owner`.
+2. One resource group `rg-atlas` for the shared test/prod setup (ADR-0010), with tags `project`, `stage`, `owner`.
 3. Expected run rate (ADR-0003/0004 accepted; [ADR-0009](../adr/0009-azure-services-and-free-tier.md)):
-   - Phases 3–8 (VM + non-prod PostgreSQL): ≈ **61 €/month** in the free year, ≈ **88 €/month** after it;
-   - from Phase 9 (prod namespace + prod PostgreSQL): ≈ **78 €/month** in the free year, ≈ **105 €/month** after it.
-   Both include DNS and exclude VAT. Budget: 75 €, then 125 €. Raise it before month 13.
-4. Pause non-prod: deallocate the VM and stop the PostgreSQL server. It restarts automatically after seven days.
+   - VM + one PostgreSQL server for test and prod ([ADR-0010](../adr/0010-three-stages-local-test-prod.md)):
+     ≈ **61 €/month** in the free year, ≈ **88 €/month** after it;
+   - a separate prod PostgreSQL server (upgrade path) would add 17 €/month (≈ 78 / ≈ 105 €/month).
+   Both include DNS and exclude VAT. Budget: 75 €, then 110 € after month 12. Raise it before month 13.
+4. Pause (before prod exists): deallocate the VM and stop the PostgreSQL server. It restarts automatically after seven days.
    Teardown: `az group delete`, then check for soft-deleted Key Vaults and leftover disks or IPs.
 5. Phase 9 adds a "resource cleanup automation" item (§18): a scheduled check, read-only via OIDC, that lists
    untagged or unexpected resources.
@@ -439,9 +438,9 @@ content:
 | `docs/runbooks/cluster-bootstrap.md` + `bootstrap/` (pinned k3s, Argo CD and add-on install) | 3 | create or recreate a cluster reproducibly |
 | `argocd/applications/atlas-<env>-secrets.yaml`, `environments/<env>/secrets/` (SecretStore, ExternalSecret) | 3 | secrets via ESO ([ADR-0005](../adr/0005-secrets-management.md)) |
 | `environments/<env>/certificates/` or issuer annotations | 3 | cert-manager DNS-01 |
-| `environments/staging/smoke-test-job.yaml` (PostSync hook) | 4 | post-sync smoke test (§17.4) |
+| `environments/test/smoke-test-job.yaml` (PostSync hook) | 4 | post-sync smoke test (§17.4) |
 | `.github/workflows/promote.yml` (`workflow_dispatch`) | 4 | open promotion PRs that copy the tag and digest |
-| `environments/{staging,prod}/migration-job.yaml` (PreSync hook) | 9 | migrations before rollout ([ADR-0008](../adr/0008-database-migration-execution.md)) |
+| `environments/{test,prod}/migration-job.yaml` (PreSync hook) | 9 | migrations before rollout ([ADR-0008](../adr/0008-database-migration-execution.md)) |
 | `docs/runbooks/{backup-restore,rollback,secret-rotation,teardown}.md` | 4/9 | operations |
 
 Third-party tools are recorded in [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) with version and licence
@@ -472,21 +471,21 @@ when they are introduced.
 
 1. Phase 0/1 (done): plans, ADRs, local stack, manifests, validation, CI.
 2. Owner review: ADR-0003, 0004 and 0009 accepted on 2026-11-12; accept or adjust ADR-0005…0008, region, domain.
-3. Phase 2: image publishing to GHCR and dev bump PRs. Optionally, rehearse an Argo CD sync on a throw-away local
+3. Phase 2: image publishing to GHCR and test bump PRs. Optionally, rehearse an Argo CD sync on a throw-away local
    cluster (kind or k3d) at no cloud cost.
 4. Phase 3:
    1. free account (then pay-as-you-go), budget and alerts;
-   2. non-prod resource group;
+   2. resource group `rg-atlas` (shared by test and prod, ADR-0010);
    3. k3s VM bootstrap with Argo CD, ESO and cert-manager;
-   4. non-prod PostgreSQL;
+   4. PostgreSQL (database `atlas_test`);
    5. Key Vault;
-   6. `atlas-dev` live (allow-listed);
+   6. `atlas-test` live (allow-listed);
    7. OpenAPI publishing.
-5. Phase 4: `atlas-staging` live; PostSync smoke test; E2E against staging (Phase 4 exit); promotion workflow;
+5. Phase 4: PostSync smoke test; E2E against test (Phase 4 exit); promotion workflow;
    rollback drill.
 6. Phase 9:
    1. identity provider (Entra External ID external tenant; sign-up disabled);
-   2. prod namespace with quotas and priority, prod PostgreSQL and Key Vault;
+   2. prod namespace with quotas and priority, database `atlas_prod` and prod Key Vault;
    3. migration Job;
    4. public TLS;
    5. backups and restore drill;
@@ -503,9 +502,9 @@ when they are introduced.
 | Validate manifests in CI | `scripts/validate.sh`: render every overlay, image policy, no Secrets, kubeconform `-strict` against Kubernetes 1.37 schemas and pinned CRD schemas for Argo CD | now (`manifests-ci`) |
 | Container health checks and startup ordering | Compose `depends_on: condition: service_healthy` (postgres → backend → edge), container healthchecks, and the sibling container-workflow smoke tests. In clusters: probes and Argo CD waves and hooks. | now (local, CI); Phase 3+ (cluster) |
 | Scan containers and dependencies | dependency review now; image scan with publishing | now / Phase 2–3 |
-| Staging smoke test after Argo CD sync | PostSync hook Job: `GET /healthz` through the frontend Service; backend readiness through the backend Service; `GET /api/v1/...` through the Ingress | Phase 4 |
+| Smoke test after Argo CD sync (test, prod) | PostSync hook Job: `GET /healthz` through the frontend Service; backend readiness through the backend Service; `GET /api/v1/...` through the Ingress | Phase 4 |
 | Backup restoration in a disposable environment | PITR into a new server, smoke test, delete; timings recorded | Phase 9, then quarterly |
-| Rollback and migration compatibility | Revert-and-sync drill in staging; backend CI test running the previous release against the new schema | Phase 4 (drill), before Phase 9 (CI test) |
+| Rollback and migration compatibility | Revert-and-sync drill in test; backend CI test running the previous release against the new schema | Phase 4 (drill), before Phase 9 (CI test) |
 
 ## Security implications
 
@@ -540,22 +539,22 @@ when they are introduced.
 | Risk | Impact | Mitigation |
 |---|---|---|
 | Single k3s node: failure or maintenance takes the environment down | downtime | stateless node, rehearsed rebuild (≤ 2 h target); revisit AKS Standard if an SLA is needed |
-| Prod shares the node with dev and staging (owner-accepted, ADR-0003) | non-prod starves or, after an escape, reaches prod | PSA `restricted`, NetworkPolicies, non-prod ResourceQuota, prod PriorityClass, separate prod database and Key Vault; move prod to its own VM on the ADR-0003 triggers |
-| Free year ends (month 13) | bill rises by ≈ 27 €/month | budget raised to 125 €, reminder at month 12 ([ADR-0009](../adr/0009-azure-services-and-free-tier.md)) |
-| B-series CPU credits exhausted | slow or unavailable non-prod | monitor credits; move to D2as_v5 (+11.54 €/month) |
-| Memory pressure (dev + staging + prod + controllers on 8 GiB) | evictions | requests sized; measure with `kubectl top` after bootstrap; non-prod ResourceQuota; prod on its own VM if pressure is measured |
-| Migration incompatible with the running version | errors during rollout, failed rollback | expand/contract rule, N−1 compatibility test, PreSync Job for staging/prod |
+| Prod shares the node and the PostgreSQL server with test (owner-accepted, ADR-0003, ADR-0010) | test starves prod or, after an escape, reaches prod | PSA `restricted`, NetworkPolicies, test ResourceQuota, prod PriorityClass, separate prod database, login and Key Vault; move prod to its own VM or PostgreSQL server on the ADR-0003 triggers |
+| Free year ends (month 13) | bill rises by ≈ 27 €/month | budget raised to 110 €, reminder at month 12 ([ADR-0009](../adr/0009-azure-services-and-free-tier.md), [ADR-0010](../adr/0010-three-stages-local-test-prod.md)) |
+| B-series CPU credits exhausted | slow or unavailable test and prod | monitor credits; move to D2as_v5 (+11.54 €/month) |
+| Memory pressure (test + prod + controllers on 8 GiB) | evictions | requests sized; measure with `kubectl top` after bootstrap; test ResourceQuota; prod on its own VM if pressure is measured |
+| Migration incompatible with the running version | errors during rollout, failed rollback | expand/contract rule, N−1 compatibility test, PreSync Job for test/prod |
 | Cost overrun / forgotten resources | unexpected bill | budget first, anomaly alerts, tagging, teardown procedure, cleanup automation (Phase 9) |
 | Workload identity on k3s needs a public OIDC issuer | setup complexity | VM managed identity fallback ([ADR-0005](../adr/0005-secrets-management.md)) |
 | Private registry or mirror leaking into lockfiles | CI and image builds fail outside the corporate network | `atlas` CI checks that the lockfile resolves only from the public npm registry; Maven Wrapper uses Maven Central |
 | Prices and versions drift | stale estimates | re-run the documented price queries and version checks before creating resources |
-| Exposure before authentication exists | data exposure | NSG allow-list or tunnel for dev and staging; prod only after the Phase 9 exit criteria are met |
+| Exposure before authentication exists | data exposure | NSG or Ingress allow-list, or tunnel, for test; prod only after the Phase 9 exit criteria are met |
 
 ## Measurable acceptance criteria
 
 Phase 0/1 (this delivery):
 
-- [x] `scripts/validate.sh` renders `dev`, `staging` and `prod` without errors. kubeconform `-strict` reports 0
+- [x] `scripts/validate.sh` renders every overlay (`test` and `prod` since ADR-0010) without errors. kubeconform `-strict` reports 0
       invalid resources, with Argo CD CRDs validated. No `latest` or untagged images; no rendered `Secret`.
 - [x] `docker compose -f local/compose.yaml config -q` succeeds. `up --build` with both sibling Dockerfiles brings all
       four services to healthy. Through the edge: `GET /` returns the SPA, `GET /actuator/health` returns
@@ -566,13 +565,12 @@ Phase 0/1 (this delivery):
 Later phases:
 
 - Phase 3:
-  - the dev URL serves the app only to allow-listed clients;
-  - Argo CD shows `atlas-dev` Synced/Healthy;
-  - a `main` merge reaches dev without manual edits (bot PR → merge → auto-sync) within 30 minutes.
+  - the test URL serves the app only to allow-listed clients;
+  - Argo CD shows `atlas-test` Synced/Healthy;
+  - a `main` merge reaches test without manual edits (bot PR → merge → auto-sync) within 30 minutes.
 - Phase 4:
-  - the staging promotion is a reviewed PR plus a manual sync;
-  - the PostSync smoke test passes;
-  - E2E passes against staging;
+  - the PostSync smoke test passes on test;
+  - E2E passes against test;
   - a rollback drill restores the previous version within 15 minutes.
 - Phase 9:
   - prod requires authentication;
@@ -584,15 +582,15 @@ Later phases:
 
 | # | Decision | Recommended default | Main trade-off | Record |
 |---|---|---|---|---|
-| §21.2 | Kubernetes platform | **Decided 2026-11-12:** k3s on one B2as_v2 VM for dev, staging and (from Phase 9) prod as namespaces. ≈ 61 → 88 €/month, with prod ≈ 78 → 105 €/month (free year → after). | Lowest cost with Argo CD, but no control-plane SLA, self-managed upgrades and prod sharing a node with non-prod (accepted risk). Separate prod VM ≈ 149 → 186 €/month; AKS Free + Standard ≈ 725 €/month. | [ADR-0003](../adr/0003-kubernetes-platform.md) |
-| §21.3 | Database hosting | **Decided 2026-11-12:** Flexible Server B1ms, PostgreSQL 18: one non-prod server (free quota in year 1) and one prod server, not public | 17 €/month per server for managed PITR backups vs ≈ 0 € extra but a stateful node and our own backups if self-hosted | [ADR-0004](../adr/0004-database-hosting.md) |
+| §21.2 | Kubernetes platform | **Decided 2026-11-12:** k3s on one B2as_v2 VM for test and (from Phase 9) prod as namespaces. ≈ 61 → 88 €/month (free year → after) with one shared PostgreSQL server (ADR-0010). | Lowest cost with Argo CD, but no control-plane SLA, self-managed upgrades and prod sharing a node with non-prod (accepted risk). Separate prod VM ≈ 149 → 186 €/month; AKS Free + Standard ≈ 725 €/month. | [ADR-0003](../adr/0003-kubernetes-platform.md) |
+| §21.3 | Database hosting | **Decided 2026-11-12:** Flexible Server B1ms, PostgreSQL 18: one server (free quota in year 1) with `atlas_test` and `atlas_prod` (ADR-0010; a separate prod server is the upgrade path), not public | 17 €/month per server for managed PITR backups vs ≈ 0 € extra but a stateful node and our own backups if self-hosted | [ADR-0004](../adr/0004-database-hosting.md) |
 | §21.4 | Frontend hosting | nginx container behind the same Ingress; Argo CD deploys it like the backend | Simplest GitOps and same-origin `/api` (no CORS), vs a static host's CDN and zero server cost but a second deployment path outside Argo CD | [ADR-0006](../adr/0006-frontend-hosting.md) |
 | §21.10 | Production secrets | Key Vault + External Secrets Operator; workload identity, with VM managed identity as fallback | Rotation without commits and audit, vs an extra operator. SOPS/Sealed Secrets keep ciphertext in Git and tie it to cluster keys. | [ADR-0005](../adr/0005-secrets-management.md) |
-| §21.11 | Backup/restore | PITR 35 days (prod), 7 days (non-prod); weekly prod `pg_dump` to Blob Cool, 12 weeks; RPO ≤ 5 min, RTO ≤ 4 h target; quarterly drill | Near-zero extra cost; no HA (Burstable), so restore is the recovery path | [§ Backup](#backup-restore-rporto) |
+| §21.11 | Backup/restore | PITR 35 days (shared server); weekly prod `pg_dump` to Blob Cool, 12 weeks; RPO ≤ 5 min, RTO ≤ 4 h target; quarterly drill | Near-zero extra cost; no HA (Burstable), so restore is the recovery path | [§ Backup](#backup-restore-rporto) |
 | — | Azure region | Germany West Central: identical prices to West Europe for the recommended option, cheaper Container Apps | Some services (e.g. Static Web Apps pricing) only returned for West Europe; verify availability before creating resources | [COST-COMPARISON.md](../architecture/COST-COMPARISON.md) |
 | — | Account / subscription type | **Decided 2026-11-12:** free account at the start of Phase 3, upgraded to pay-as-you-go within 30 days; budget first. Free quotas save ≈ 27 €/month in year 1. | Free-account services expire after 12 months; budget raised before month 13 | [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
-| — | Image publishing and promotion | GHCR, `main-<sha>` + `X.Y.Z` tags on the same digest, bot PR for dev, reviewed PR + manual sync for staging/prod | One extra cross-repo credential (GitHub App) | [ADR-0007](../adr/0007-image-publishing-and-promotion.md) |
-| — | Migration execution | Startup Flyway until Phase 9; PreSync Job with a separate DDL role for staging/prod from Phase 9 | Simplicity now vs least privilege and clean failure later; needs a backend migrate-only mode | [ADR-0008](../adr/0008-database-migration-execution.md) |
+| — | Image publishing and promotion | GHCR, `main-<sha>` + `X.Y.Z` tags on the same digest, bot PR for test, reviewed PR + manual sync for prod | One extra cross-repo credential (GitHub App) | [ADR-0007](../adr/0007-image-publishing-and-promotion.md) |
+| — | Migration execution | Startup Flyway until Phase 9; PreSync Job with a separate DDL role for test/prod from Phase 9 | Simplicity now vs least privilege and clean failure later; needs a backend migrate-only mode | [ADR-0008](../adr/0008-database-migration-execution.md) |
 | — | GHCR package visibility | Private until the owner decides repository visibility; pull Secret via ESO | Private needs `ghcr-pull`; public needs none | [ADR-0007](../adr/0007-image-publishing-and-promotion.md) |
 | — | Domain and TLS issuer | Owner-chosen domain; Azure DNS + cert-manager DNS-01 (works with IP allow-lists) | ≈ 0.45 €/month DNS zone plus the registrar fee vs manual certificates | [§ TLS and ingress](#tls-and-ingress) |
 | — | LICENSE | No LICENSE file until the owner decides (contract rule) | Without a license, others have no reuse rights; fine for a private project | README |
@@ -611,9 +609,9 @@ IDs are stable for cross-referencing; the order and gates are in the
       local README. Verified end to end on 2026-11-12.
 - [x] **INF-1.3** Kustomize bases: backend, frontend, ingress, namespace baseline (probes, resources, securityContext,
       NetworkPolicies)
-- [x] **INF-1.4** Overlays: `dev`, `staging`, `prod` (namespaces with PSA `restricted`, replicas, resources, hosts, image pins,
+- [x] **INF-1.4** Overlays: `dev`, `staging`, `prod` (since ADR-0010: `test`, `prod`) (namespaces with PSA `restricted`, replicas, resources, hosts, image pins,
       prod PDBs)
-- [x] **INF-1.5** Argo CD AppProject and Applications (dev automated, staging/prod manual). Not applied.
+- [x] **INF-1.5** Argo CD AppProject and Applications (dev automated, staging/prod manual; since ADR-0010: test automated, prod manual). Not applied.
 - [x] **INF-1.6** `scripts/validate.sh` and `policies/README.md` (tag and digest policy, no Secrets, kubeconform)
 - [x] **INF-1.7** `manifests-ci.yml` (validate, shellcheck, compose config, yamllint; pinned tool checksums)
 - [x] **INF-1.8** Docs: this plan, COST-COMPARISON, ADR-0001…0008 + index + template, runbook index + local development runbook
@@ -628,43 +626,43 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [x] **INF-2.1** `atlas`: `frontend-container` publishes `main-<sha>` to GHCR with SBOM, provenance and scan (F2-11, F2-12)
 - [x] **INF-2.2** `atlas-microservices`: `backend-container` publishes `main-<sha>` to GHCR with SBOM, provenance and scan
       (BE-1.13, BE-2.4)
-- [x] **INF-2.3** GitHub App for cross-repo PRs; bump-PR job in both container workflows targeting `environments/dev`
+- [x] **INF-2.3** GitHub App for cross-repo PRs; bump-PR job in both container workflows targeting `environments/dev` (`environments/test` since ADR-0010)
       (App and backend job done 2026-11-27, with auto-merge; frontend job done 2026-11-27 with F2-12, first bump #8)
 - [ ] **INF-2.4** Optional: local kind/k3d rehearsal of the Argo CD Applications against this repository (documented, not CI)
 - [ ] **INF-2.0** Owner decisions recorded: ADR-0005…0008 accepted or amended; region; domain
 
-### Phase 3 — Non-prod platform and dev environment
+### Phase 3 — Shared Azure platform and test stage
 
 - [ ] **INF-3.1** Azure free account (then pay-as-you-go upgrade within 30 days), budget 75 €, anomaly alerts,
-      `rg-atlas-nonprod` with tags (before any other resource)
+      `rg-atlas` with tags (before any other resource)
 - [ ] **INF-3.2** Azure DNS public zone for the owner's domain; Private DNS zone for PostgreSQL
 - [ ] **INF-3.3** Cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager) on the B2as_v2 VM; NSG
       allow-list
-- [ ] **INF-3.4** Non-prod PostgreSQL Flexible Server (`atlas_dev`, `atlas_staging`, separate logins, not public)
-- [ ] **INF-3.5** Key Vault (non-prod) + `atlas-dev-secrets` Application (SecretStore, ExternalSecrets); AppProject whitelist
+- [ ] **INF-3.4** PostgreSQL Flexible Server (database `atlas_test` + login; `atlas_prod` follows in INF-9.3; not public)
+- [ ] **INF-3.5** Key Vault (test) + `atlas-test-secrets` Application (SecretStore, ExternalSecrets); AppProject whitelist
       update
-- [ ] **INF-3.6** TLS: ClusterIssuer (DNS-01) + `atlas-tls` for dev; `ingressClassName` set
-- [ ] **INF-3.7** Apply the AppProject and `atlas-dev`; first automated sync; verify probes and NetworkPolicies on the real
+- [ ] **INF-3.6** TLS: ClusterIssuer (DNS-01) + `atlas-tls` for test; `ingressClassName` set; Ingress IP allow-list for test
+- [ ] **INF-3.7** Apply the AppProject and `atlas-test`; first automated sync; verify probes and NetworkPolicies on the real
       controller
 
-### Phase 4 — Staging and promotion
+### Phase 4 — Acceptance on test and promotion
 
 - [ ] **INF-4.1** `atlas-microservices`: `openapi-publish.yml` (BE-4.1)
-- [ ] **INF-4.2** `atlas-staging` live (manual sync) with secrets and TLS
-- [ ] **INF-4.3** PostSync smoke-test Job for staging (AppProject: `batch/Job`)
-- [ ] **INF-4.4** `promote.yml` workflow: open a promotion PR copying the tag and digest dev → staging (and later staging → prod)
-- [ ] **INF-4.5** E2E suite runs against staging (Phase 4 exit criterion)
-- [ ] **INF-4.6** Rollback runbook + drill in staging (revert promotion, sync, verify)
+- [x] **INF-4.2** ~~`atlas-staging` live~~ — retired by ADR-0010; test takes the acceptance role
+- [ ] **INF-4.3** PostSync smoke-test Job for test (AppProject: `batch/Job`)
+- [ ] **INF-4.4** `promote.yml` workflow: open a promotion PR copying the tag and digest test → prod
+- [ ] **INF-4.5** E2E suite runs against test (Phase 4 exit criterion)
+- [ ] **INF-4.6** Rollback runbook + drill in test (revert promotion, sync, verify)
 - [ ] **INF-4.7** Rendered-manifest diff on `atlas-infra` PRs
 
 ### Phase 9 — Production (outline)
 
 - [ ] **INF-9.1** Identity provider integrated (Entra External ID external tenant, sign-up disabled); no unauthenticated public
       route
-- [ ] **INF-9.2** Prod namespace on the shared VM: ResourceQuota on `atlas-dev`/`atlas-staging`, PriorityClass for prod
-- [ ] **INF-9.3** Prod PostgreSQL (35-day PITR), prod Key Vault, public TLS, HSTS/redirect; budget raised to 125 €
+- [ ] **INF-9.2** Prod namespace on the shared VM: ResourceQuota on `atlas-test`, PriorityClass for prod
+- [ ] **INF-9.3** Database `atlas_prod` + login on the shared server (35-day PITR), prod Key Vault, public TLS, HSTS/redirect; budget reviewed (110 € after month 12)
 - [ ] **INF-9.4** Uptime check of prod `/healthz` (Application Insights standard test or a free external monitor)
-- [ ] **INF-9.5** Migration PreSync Job with a separate DDL role (staging first, then prod); backend migrate-only mode
+- [ ] **INF-9.5** Migration PreSync Job with a separate DDL role (test first, then prod); backend migrate-only mode
 - [ ] **INF-9.6** Weekly `pg_dump` to Blob Cool; restore drill completed and timed; backup/restore runbook
 - [ ] **INF-9.7** Runbooks: secret rotation, teardown, cluster rebuild (rehearsed)
 - [ ] **INF-9.8** Threat model review; scans gating with a documented exception process

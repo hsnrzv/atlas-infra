@@ -8,6 +8,9 @@
 - Prices retrieved: **2026-11-12** from the public [Azure Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices)
   (`https://prices.azure.com/api/retail/prices`)
 - Regions compared: `germanywestcentral` (Germany West Central) and `westeurope` (West Europe)
+- Superseded in part by [ADR-0010](../adr/0010-three-stages-local-test-prod.md) (2026-11-30): the stages are now
+  `local`, `test` and `prod`, so read "dev + staging" below as "test". Test and prod share one PostgreSQL server,
+  which removes the 17 €/month of a second server: ≈ 61 €/month in year 1 and ≈ 88 €/month after it, with prod.
 
 ## Assumptions
 

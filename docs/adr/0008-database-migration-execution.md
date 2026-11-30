@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-12
 - Deciders: Repository owner (@hsnrzv) — decision pending; platform engineering and backend (recommendation)
+- Amended by [ADR-0010](0010-three-stages-local-test-prod.md) (2026-11-30): read `dev`/`staging` as `test`; the PreSync Job applies to test and prod.
 
 ## Context
 

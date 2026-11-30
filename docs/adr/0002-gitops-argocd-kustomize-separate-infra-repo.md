@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-12
 - Deciders: Repository owner (@hsnrzv), platform engineering
+- Amended by [ADR-0010](0010-three-stages-local-test-prod.md) (2026-11-30): the environments are `local`, `test` and `prod`; `dev` and `staging` are retired, `test` syncs automatically.
 
 ## Context
 

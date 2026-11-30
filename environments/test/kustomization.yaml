@@ -1,8 +1,10 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# dev: shared integration environment. Argo CD syncs automatically (argocd/applications/atlas-dev.yaml).
-namespace: atlas-dev
+# test: the only non-prod stage on Azure (ADR-0010): integration, end-to-end acceptance and release candidates.
+# Argo CD syncs automatically (argocd/applications/atlas-test.yaml). No demo data: the backend refuses
+# ATLAS_DEMO_DATA_ENABLED and the development identity with the `test` profile.
+namespace: atlas-test
 
 resources:
   - namespace.yaml
@@ -13,7 +15,7 @@ resources:
 
 labels:
   - pairs:
-      app.kubernetes.io/instance: atlas-dev
+      app.kubernetes.io/instance: atlas-test
     includeSelectors: false
     includeTemplates: true
 
@@ -21,7 +23,7 @@ configMapGenerator:
   - name: atlas-backend-config
     behavior: merge
     literals:
-      - SPRING_PROFILES_ACTIVE=dev
+      - SPRING_PROFILES_ACTIVE=test
 
 patches:
   - path: backend/deployment-patch.yaml
