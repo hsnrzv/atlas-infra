@@ -43,4 +43,4 @@ REQUIRE_KUBECONFORM=1 scripts/validate.sh   # same strictness as CI
 | Image signature / provenance verification | cosign verification of GHCR images (keyless, GitHub OIDC) | 4+ | Requires signing in the backend/frontend container workflows first |
 | Deprecated API detection before cluster upgrades | kubeconform against the target Kubernetes version | with each upgrade | Change `KUBERNETES_VERSION` in CI |
 | Secret scanning | GitHub secret scanning + push protection (repository setting) | 1 (setting) | Enable when the GitHub repository is created |
-| Argo CD AppProject drift | review rule: new resource kinds must be added to `argocd/projects/atlas.yaml` in the same PR | now (review) | kubeconform already validates the AppProject schema |
+| Argo CD AppProject drift | review rule: new resource kinds must be added to `argocd/projects/atlas-<stage>.yaml` in the same PR | now (review) | kubeconform already validates the AppProject schema |

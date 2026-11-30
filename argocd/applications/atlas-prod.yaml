@@ -8,7 +8,7 @@ metadata:
     app.kubernetes.io/instance: atlas-prod
   # No resources-finalizer on purpose: deleting the Application must not cascade-delete production.
 spec:
-  project: atlas
+  project: atlas-prod
   source:
     repoURL: https://github.com/hsnrzv/atlas-infra.git
     targetRevision: main

@@ -8,7 +8,7 @@ metadata:
     app.kubernetes.io/instance: atlas-test
   # No resources-finalizer on purpose: deleting the Application must not cascade-delete the environment.
 spec:
-  project: atlas
+  project: atlas-test
   source:
     repoURL: https://github.com/hsnrzv/atlas-infra.git
     targetRevision: main

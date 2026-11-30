@@ -1,0 +1,137 @@
+# Runbook: create the Azure environments (test now, prod in Phase 9)
+
+- Purpose: create the Azure resources of the `test` and `prod` stages as decided in
+  [ADR-0011](../adr/0011-separate-test-and-prod-environments.md). Test uses the free quotas and prod uses paid sizes.
+  The two stages share no network, server, vault or identity.
+- Scope: Azure resources only. Installing k3s, Argo CD, External Secrets Operator and cert-manager on a VM is
+  `cluster-bootstrap.md` (Phase 3).
+- Last rehearsed: never. Update this line after the first run.
+
+## Prerequisites
+
+- A Microsoft account for the Azure free account, plus a payment card for verification.
+- The domain, bought at a registrar where you can change the name servers. In this runbook it is `<domain>`.
+- Your public IPv4 address, written below as `<owner-ip>`. Check it with `curl -4 ifconfig.me`. Add a second address
+  if you work from two places.
+- Azure CLI 2.60 or later (`az login`). Every step also works in the portal; the settings are what matters.
+
+Names follow `<type>-atlas-<stage>-gwc-001` (`gwc` = Germany West Central). Key Vault and storage-account names are
+global; if one is taken, change the suffix and use the new name everywhere.
+
+## 1. Subscription (once)
+
+1. Create the Azure **free account**. Upgrade to **pay-as-you-go** before the 30-day credit ends. The 12-month free
+   services stay free after the upgrade.
+2. Register the resource providers:
+
+   ```sh
+   for p in Microsoft.Compute Microsoft.Network Microsoft.DBforPostgreSQL Microsoft.KeyVault \
+            Microsoft.ManagedIdentity Microsoft.OperationalInsights Microsoft.Storage; do
+     az provider register --namespace "$p"
+   done
+   ```
+
+3. Cost Management:
+   - Create a **subscription budget** as a safety net over the two resource-group budgets: 40 € until prod exists
+     (72 € after month 12), then 180 € (227 € after month 12). Set alerts at 50, 80 and 100 % of actual cost and at
+     100 % of forecast cost, sent to your e-mail.
+   - Turn on **anomaly alerts**.
+   - Each month, check the free-services view (Subscriptions → Free services).
+4. Defender for Cloud: keep **Foundational CSPM** (free). Do not enable paid Defender plans.
+
+## 2. Test environment (`rg-atlas-test`, now)
+
+| # | Resource | Settings |
+|---|---|---|
+| 1 | Resource group `rg-atlas-test` | region Germany West Central; tags `project=atlas`, `stage=test`, `owner=<you>` |
+| 2 | Budget `bud-atlas-test` (scope: the resource group) | 40 €/month (72 € after month 12); alerts at 50, 80 and 100 % actual and 100 % forecast |
+| 3 | VNet `vnet-atlas-test-gwc-001` | address space `10.20.0.0/16`; subnet `snet-atlas-vm-test-gwc-001` `10.20.1.0/24`; subnet `snet-atlas-psql-test-gwc-001` `10.20.2.0/24` **delegated to `Microsoft.DBforPostgreSQL/flexibleServers`**; no peering |
+| 4 | NSG `nsg-atlas-vm-test-gwc-001`, associated with `snet-atlas-vm-test-gwc-001` | inbound: allow TCP 443 and 80 from `<owner-ip>/32` (priority 100 and 110); allow TCP 22 from `<owner-ip>/32` (120), or no SSH rule and use Run Command; nothing else (the default rules deny the rest) |
+| 5 | Public IP `pip-atlas-vm-test-gwc-001` | SKU Standard, static, IPv4 |
+| 6 | Managed identity `id-atlas-test-gwc-001` | user-assigned |
+| 7 | VM `vm-atlas-test-gwc-001` | **Standard_B2als_v2**; Ubuntu Server 24.04 LTS x64 Gen2; SSH key authentication; OS disk **Premium SSD P6 (64 GiB)**, the free disk quota; NIC in `snet-atlas-vm-test-gwc-001` with `pip-atlas-vm-test-gwc-001`; NIC NSG "None" (the subnet NSG applies); identity `id-atlas-test-gwc-001`; boot diagnostics with a managed storage account; auto-shutdown off |
+| 8 | PostgreSQL Flexible Server `psql-atlas-test-gwc-001` | PostgreSQL 18; **Burstable B1ms** (the free quota); storage 32 GiB, auto-grow **off**; high availability off; backup retention 7 days, locally redundant; networking **private access (VNet integration)** in `snet-atlas-psql-test-gwc-001`; private DNS zone `atlas-test.private.postgres.database.azure.com`, linked to the test VNet only; admin login `atlasadmin` with a generated password, stored in the Key Vault (step 9) |
+| 9 | Key Vault `kv-atlas-test-gwc-001` | Standard; **Azure RBAC** permission model; soft delete 7 days; purge protection off (test can be torn down); public access only from `<owner-ip>`, or disabled once ESO works; roles: you get *Key Vault Secrets Officer*, `id-atlas-test-gwc-001` gets *Key Vault Secrets User* |
+| 10 | Public DNS: child zone `test.<domain>` | create it in `rg-atlas-test`; `A` record `@` → the IP of `pip-atlas-vm-test-gwc-001`; give `id-atlas-test-gwc-001` the role *DNS Zone Contributor* on **this zone only**, for cert-manager DNS-01; the delegation is step 3.2 |
+| 11 | Log Analytics `log-atlas-test-gwc-001` (optional) | daily cap 0.1 GB, retention 30 days |
+| 12 | Lock (optional) | `CanNotDelete` on `rg-atlas-test`; without it, a teardown is a single `az group delete` |
+
+After step 8, create the database and the application login from the VM. The server is reachable only inside the
+VNet. Use `az vm run-command invoke` or SSH, and install `postgresql-client`:
+
+```sql
+CREATE ROLE atlas_test LOGIN PASSWORD '<generated>' CONNECTION LIMIT 20;
+CREATE DATABASE atlas_test OWNER atlas_test;
+REVOKE ALL ON DATABASE atlas_test FROM PUBLIC;
+```
+
+Store the values of the `atlas-backend-db` Secret (`SPRING_DATASOURCE_URL`
+`jdbc:postgresql://psql-atlas-test-gwc-001.postgres.database.azure.com:5432/atlas_test?sslmode=require`, username and
+password) in `kv-atlas-test-gwc-001` ([ADR-0005](../adr/0005-secrets-management.md)).
+
+Cluster: run `cluster-bootstrap.md` on `vm-atlas-test-gwc-001`, then apply **only** the test pair:
+
+```sh
+kubectl apply -f argocd/projects/atlas-test.yaml -f argocd/applications/atlas-test.yaml
+```
+
+## 3. Prod environment (`rg-atlas`)
+
+### 3.1 Now: DNS only
+
+Create `rg-atlas` (tags `project=atlas`, `stage=prod`, `owner=<you>`) and only the **public DNS zone `<domain>`** in
+it. At the registrar, set the domain's name servers to the four Azure name servers of the zone.
+
+### 3.2 Now: delegate the test zone
+
+In the zone `<domain>`, create an `NS` record set `test` that contains the four name servers of the zone
+`test.<domain>`. Then check the delegation:
+
+```sh
+dig +short NS test.<domain>    # the child zone's name servers
+dig +short test.<domain>       # the test public IP
+```
+
+### 3.3 Phase 9: everything else
+
+Create these resources only when Phase 9 starts, because prod is not synced before. The table lists only what
+differs from the test steps; everything else is the same with `prod` in the name.
+
+| # | Resource | Prod settings |
+|---|---|---|
+| 1 | Lock | **`CanNotDelete` on `rg-atlas`** (required) |
+| 2 | Budget `bud-atlas-prod` | 140 €/month (155 € after month 12) |
+| 3 | VNet `vnet-atlas-prod-gwc-001` | `10.10.0.0/16`; subnets `snet-atlas-vm-prod-gwc-001` `10.10.1.0/24` and `snet-atlas-psql-prod-gwc-001` `10.10.2.0/24` (delegated); **no peering with test** |
+| 4 | NSG `nsg-atlas-vm-prod-gwc-001` | TCP 80 and 443 from `Internet` **only after the Phase 9 exit criteria are met** (until then from `<owner-ip>/32`); SSH as for test |
+| 5 | Public IP `pip-atlas-vm-prod-gwc-001` | Standard, static; `A` record `@` in `<domain>` |
+| 6 | Managed identity `id-atlas-prod-gwc-001` | user-assigned; *Key Vault Secrets User* on the prod vault and *DNS Zone Contributor* on `<domain>` only |
+| 7 | VM `vm-atlas-prod-gwc-001` | **Standard_B2as_v2** (2 vCPU, 8 GiB); Premium SSD P6; otherwise as for test |
+| 8 | PostgreSQL `psql-atlas-prod-gwc-001` | **Burstable B2s** (2 vCore, 4 GiB); 32 GiB, auto-grow on; backup retention **35 days**; private DNS zone `atlas-prod.private.postgres.database.azure.com`, linked to the prod VNet only; database and login `atlas_prod` |
+| 9 | Key Vault `kv-atlas-prod-gwc-001` | **purge protection on**; soft delete 90 days |
+| 10 | Storage account `statlasprodgwc001` | StorageV2, LRS, Cool tier, no public blob access; container `pg-dumps` for the weekly `pg_dump` |
+| 11 | Log Analytics `log-atlas-prod-gwc-001` | daily cap 0.15 GB |
+| 12 | Microsoft Entra External ID | one external tenant for **prod** and one for **test**, each with its own app registration; sign-up disabled |
+
+Cluster: run `cluster-bootstrap.md` on `vm-atlas-prod-gwc-001` with the versions proven on test, then:
+
+```sh
+kubectl apply -f argocd/projects/atlas-prod.yaml -f argocd/applications/atlas-prod.yaml
+```
+
+## 4. Verification
+
+- `az resource list -g rg-atlas-test -o table` lists only test resources, and the same holds for `rg-atlas`.
+- From your machine: `https://test.<domain>` answers; from another network it times out (NSG).
+- From the test VM, the prod PostgreSQL host does not resolve and is not reachable. Run the same check in reverse.
+- `id-atlas-test-gwc-001` cannot read `kv-atlas-prod-gwc-001`:
+  `az role assignment list --assignee <test-identity-principal-id> --all -o table`.
+- Each Argo CD shows exactly one Application.
+- Each budget shows its stage's resources; the free-services view shows B1ms hours and the P6 disks consumed.
+
+## 5. Rollback and teardown
+
+- Test: `az group delete --name rg-atlas-test` (remove the lock first). Afterwards, purge the soft-deleted vault
+  (`az keyvault purge --name kv-atlas-test-gwc-001`) and delete the `test` NS record in `<domain>`.
+- Pause test: deallocate the VM (`az vm deallocate`) and stop the server (`az postgres flexible-server stop`; it starts
+  again automatically after seven days).
+- Prod is never torn down with a single command: the lock blocks it, and its data needs a final dump first.

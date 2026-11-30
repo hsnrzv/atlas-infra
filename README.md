@@ -78,7 +78,7 @@ apps/
 environments/
   test/ prod/              overlays: Namespace (Pod Security `restricted`), replicas, resources, host, image pins
 argocd/
-  projects/atlas.yaml      AppProject: this repo only, two namespaces, whitelisted kinds
+  projects/atlas-<stage>.yaml  AppProject per cluster: this repo only, one namespace, whitelisted kinds
   applications/            atlas-test (automated sync) and atlas-prod (manual sync)
 local/                     Docker Compose full stack (local stage, demo data) + edge nginx config + stack.sh
 policies/                  policy checks (what is enforced now, what is planned)
@@ -96,17 +96,19 @@ self-hosted database would only be added there together with a tested backup/res
 
 ## Stages
 
-There are three stages ([ADR-0010](docs/adr/0010-three-stages-local-test-prod.md)). Test and prod share one Azure
-setup: one k3s VM, one PostgreSQL Flexible Server with a database per stage, and a Key Vault per stage.
+There are three stages ([ADR-0010](docs/adr/0010-three-stages-local-test-prod.md)). Test and prod are separate Azure
+environments ([ADR-0011](docs/adr/0011-separate-test-and-prod-environments.md)): each has its own resource group,
+network, k3s VM with Argo CD, PostgreSQL Flexible Server and Key Vault. Test runs on the free quotas; prod uses paid
+sizes. Setup: [docs/runbooks/azure-environments.md](docs/runbooks/azure-environments.md).
 
 | Stage | Where | Namespace | Argo CD sync | Replicas (backend/frontend) | Demo data |
 |---|---|---|---|---|---|
 | `local` | developer machine: Docker Compose (`local/stack.sh up`) or the sibling repos' own dev servers | — | — | 1/1 | yes (backend profile `local`) |
-| `test` | shared Azure k3s VM | `atlas-test` | automated, prune + self-heal | 1/1 | no |
-| `prod` | shared Azure k3s VM | `atlas-prod` | manual | 2/2 (+ PodDisruptionBudgets) | no |
+| `test` | `rg-atlas-test`: k3s VM B2als_v2, PostgreSQL B1ms | `atlas-test` | automated, prune + self-heal | 1/1 | no |
+| `prod` | `rg-atlas` (from Phase 9): k3s VM B2as_v2, PostgreSQL B2s | `atlas-prod` | manual | 2/2 (+ PodDisruptionBudgets) | no |
 
-Namespaces are organisational boundaries, not a complete security boundary; sharing one cluster between stages
-is a documented cost trade-off, not equivalent to separate clusters.
+Each cluster applies only its own AppProject (`argocd/projects/atlas-<stage>.yaml`) and Application, so the test
+Argo CD cannot deploy into prod.
 
 ## Promotion flow (summary)
 
