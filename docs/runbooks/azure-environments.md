@@ -7,6 +7,8 @@
   `cluster-bootstrap.md` (Phase 3).
 - Last rehearsed: never. Progress of the first run: on 2026-12-01 both resource groups, VNets, NSGs and public IPs
   exist (test and prod). The prod network was created before Phase 9; only its public IP costs money (3.29 €/month).
+  The subscription was upgraded to pay-as-you-go, the B-series vCPU quotas were raised (§1), and the test VM was
+  created as Standard_B2ls_v2 because B2als_v2 was not offered.
 - Subnet names are the same in both VNets (`snet-atlas-vm`, `snet-atlas-psql`); the VNet name carries the stage.
 
 ## Prerequisites
@@ -40,6 +42,10 @@ global; if one is taken, change the suffix and use the new name everywhere.
    - Turn on **anomaly alerts**.
    - Each month, check the free-services view (Subscriptions → Free services).
 4. Defender for Cloud: keep **Foundational CSPM** (free). Do not enable paid Defender plans.
+5. vCPU quotas: a new subscription can have a quota of **0** for the B-series families, and VM creation then fails
+   with `QuotaExceeded`. In **Quotas → Compute**, region Germany West Central, request *Standard Basv2 Family vCPUs*
+   = 4 (test B2als_v2 + prod B2as_v2), *Standard Bsv2 Family vCPUs* = 2 (test B2ls_v2) and, if lower,
+   *Total Regional vCPUs* = 4. Small requests are usually approved within minutes.
 
 ## 2. Test environment (`rg-atlas-test`, now)
 
@@ -51,7 +57,7 @@ global; if one is taken, change the suffix and use the new name everywhere.
 | 4 | NSG `nsg-atlas-vm-test-gwc-001`, associated with `snet-atlas-vm` | inbound: allow TCP 443 and 80 from `<owner-ip>/32` (priority 100 and 110); allow TCP 22 from `<owner-ip>/32` (120), or no SSH rule and use Run Command; nothing else (the default rules deny the rest) |
 | 5 | Public IP `pip-atlas-vm-test-gwc-001` | SKU Standard, static, IPv4 |
 | 6 | Managed identity `id-atlas-test-gwc-001` | user-assigned |
-| 7 | VM `vm-atlas-test-gwc-001` | **Standard_B2als_v2**; Ubuntu Server 24.04 LTS x64 Gen2; SSH key authentication; OS disk **Premium SSD P6 (64 GiB)**, the free disk quota; NIC in `snet-atlas-vm` with `pip-atlas-vm-test-gwc-001`; NIC NSG "None" (the subnet NSG applies); identity `id-atlas-test-gwc-001`; boot diagnostics with a managed storage account; auto-shutdown off |
+| 7 | VM `vm-atlas-test-gwc-001` | **Standard_B2ls_v2** (B2als_v2 was not offered to the subscription, ADR-0011 §2); Ubuntu Server 24.04 LTS x64 Gen2; Trusted launch with secure boot and vTPM; SSH key authentication (Ed25519); public inbound ports "None"; OS disk **Premium SSD P6 (64 GiB)**, the free disk quota; NIC in `snet-atlas-vm` with `pip-atlas-vm-test-gwc-001`; NIC NSG "None" (the subnet NSG applies); identity `id-atlas-test-gwc-001`; boot diagnostics with a managed storage account; auto-shutdown off |
 | 8 | PostgreSQL Flexible Server `psql-atlas-test-gwc-001` | PostgreSQL 18; **Burstable B1ms** (the free quota); storage 32 GiB, auto-grow **off**; high availability off; backup retention 7 days, locally redundant; networking **private access (VNet integration)** in `snet-atlas-psql`; private DNS zone `atlas-test.private.postgres.database.azure.com`, linked to the test VNet only; admin login `atlasadmin` with a generated password, stored in the Key Vault (step 9) |
 | 9 | Key Vault `kv-atlas-test-gwc-001` | Standard; **Azure RBAC** permission model; soft delete 7 days; purge protection off (test can be torn down); public access only from `<owner-ip>`, or disabled once ESO works; roles: you get *Key Vault Secrets Officer*, `id-atlas-test-gwc-001` gets *Key Vault Secrets User* |
 | 10 | Public DNS: child zone `test.<domain>` | create it in `rg-atlas-test`; `A` record `@` → the IP of `pip-atlas-vm-test-gwc-001`; give `id-atlas-test-gwc-001` the role *DNS Zone Contributor* on **this zone only**, for cert-manager DNS-01; the delegation is step 3.2 |

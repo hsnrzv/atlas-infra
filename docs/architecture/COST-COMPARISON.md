@@ -12,7 +12,7 @@
   `local`, `test` and `prod`, so read "dev + staging" below as "test". Test and prod share one PostgreSQL server,
   which removes the 17 €/month of a second server: ≈ 61 €/month in year 1 and ≈ 88 €/month after it, with prod.
 - Superseded in part by [ADR-0011](../adr/0011-separate-test-and-prod-environments.md) (2026-11-30): test and prod
-  get separate Azure environments (`rg-atlas-test`, `rg-atlas`). Test uses the free quotas on a Standard_B2als_v2 VM;
+  get separate Azure environments (`rg-atlas-test`, `rg-atlas`). Test uses the free quotas on a Standard_B2ls_v2 VM;
   prod uses a Standard_B2as_v2 VM and a PostgreSQL B2s server. The current figures are in
   [§ Free tier and selected configuration](#free-tier-and-selected-configuration).
 
@@ -49,6 +49,7 @@ and AKS meter below. They differ only where noted (Container Apps, Static Web Ap
 | Size | vCPU / RAM | Notes | €/hour | €/month |
 |---|---|---|---|---|
 | Standard_B2als_v2 | 2 / 4 GiB | burstable (CPU credits) | 0.0388 | 28.32 |
+| Standard_B2ls_v2 | 2 / 4 GiB | burstable, Intel (retrieved 2026-12-01) | 0.0438 | 31.97 |
 | Standard_B2as_v2 | 2 / 8 GiB | burstable (CPU credits) | 0.0776 | 56.65 |
 | Standard_B2ms | 2 / 8 GiB | burstable, previous generation | 0.0862 | 62.93 |
 | Standard_D2as_v5 | 2 / 8 GiB | non-burstable AMD | 0.0934 | 68.18 |
@@ -219,7 +220,7 @@ one Standard_B2as_v2 VM for dev + staging from Phase 3. Prod is added in Phase 9
 its own PostgreSQL server; the owner accepted the documented shared-node risk. That is ≈ 104 €/month at list prices,
 ≈ 78 €/month in the free year. The separate D2as_v5 prod VM (≈ 186 €/month) remains the upgrade path. Revisit AKS
 Standard if an SLA becomes a requirement. **Changed on 2026-11-30 by
-[ADR-0011](../adr/0011-separate-test-and-prod-environments.md):** one VM per stage (test Standard_B2als_v2, prod
+[ADR-0011](../adr/0011-separate-test-and-prod-environments.md):** one VM per stage (test Standard_B2ls_v2, prod
 Standard_B2as_v2) in separate resource groups.
 
 **Region (open decision):** VM, disk, IP, load-balancer, PostgreSQL and AKS prices are identical in Germany West
@@ -242,7 +243,7 @@ The free-service lists the owner supplied on 2026-11-12 were checked against thi
 | Bandwidth (always + 12 months) | 100 GB + 15 GB outbound | all egress |
 | Log Analytics (Azure Monitor, always) | 5 GB ingestion | optional workspace with a daily cap |
 | Microsoft Entra External ID (successor of the listed Azure AD B2C) | 50,000 MAU | app-user sign-in |
-| Linux VMs B2ats v2 / B2pts v2 (12 months) | 750 h each | **not usable**: 1 GiB RAM, below the k3s server minimum of 2 GB; test uses Standard_B2als_v2 (4 GiB) instead ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)) |
+| Linux VMs B2ats v2 / B2pts v2 (12 months) | 750 h each | **not usable**: 1 GiB RAM, below the k3s server minimum of 2 GB; test uses Standard_B2ls_v2 (4 GiB) instead ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)) |
 
 Free compute alternatives were also checked; none fits the accepted Argo CD model:
 - **App Service F1:** 60 CPU minutes per day, 1 GB memory, no custom domain, no SLA.
@@ -256,15 +257,15 @@ DNS zone.
 
 | Line item | test, year 1 | test, after month 12 | prod, year 1 | prod, after month 12 |
 |---|---|---|---|---|
-| VM | 28.32 (B2als_v2) | 28.32 | 56.65 (B2as_v2) | 56.65 |
+| VM | 31.97 (B2ls_v2) | 31.97 | 56.65 (B2as_v2) | 56.65 |
 | OS disk P6 | 0.00 (free quota) | 10.08 | 0.00 (second free P6, if created in year 1) | 10.08 |
 | Public IPv4 | 3.29 | 3.29 | 3.29 | 3.29 |
 | PostgreSQL | 0.00 (B1ms, free quota) | 17.00 | 56.13 (B2s) | 56.13 |
 | DNS: public zone + private zone | 0.90 | 0.90 | 0.90 | 0.90 |
 | Key Vault, Log Analytics, Blob, bandwidth, External ID | ≈ 0 | < 0.50 | ≈ 0 | < 0.50 |
-| **Total** | **≈ 33** | **≈ 60** | **≈ 117** | **≈ 127** |
+| **Total** | **≈ 36** | **≈ 64** | **≈ 117** | **≈ 127** |
 
-Phases 3–8 (test only): ≈ 33 €/month in year 1, ≈ 60 € after it. Phase 9+ (both): ≈ 150 € in year 1, ≈ 187 € after
+Phases 3–8 (test only): ≈ 36 €/month in year 1, ≈ 64 € after it. Phase 9+ (both): ≈ 153 € in year 1, ≈ 191 € after
 it. The earlier shared setup ([ADR-0010](../adr/0010-three-stages-local-test-prod.md), one B2as_v2 VM and one B1ms
 server for both stages) cost ≈ 61 / ≈ 88 €.
 
