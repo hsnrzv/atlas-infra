@@ -1,0 +1,40 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: atlas-prod
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: ikigai-atlas
+spec:
+  description: IKIGAI ATLAS prod stage on its own Azure VM and k3s cluster (ADR-0011).
+  # Only this repository may be used as a source; images are referenced from manifests, not Git.
+  sourceRepos:
+    - https://github.com/hsnrzv/atlas-infra.git
+  # Test and prod are separate clusters (ADR-0011); each cluster's Argo CD gets only its own project and
+  # Application, and this project can deploy only to the prod namespace of the cluster Argo CD runs in.
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: atlas-prod
+  # Cluster-scoped: only the environment Namespace objects (environments/<env>/namespace.yaml).
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  # Namespaced: exactly the kinds rendered by environments/*. Extend deliberately (e.g. batch/Job for the
+  # migration hook in ADR-0008, external-secrets.io/ExternalSecret for ADR-0005) in the same PR that needs it.
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ServiceAccount
+    - group: apps
+      kind: Deployment
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: policy
+      kind: PodDisruptionBudget
+  orphanedResources:
+    warn: true

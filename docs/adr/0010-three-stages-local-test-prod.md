@@ -1,6 +1,7 @@
 # ADR-0010: Three stages — local, test and prod — with test and prod on one Azure setup
 
-- Status: Accepted (2026-11-30)
+- Status: Accepted (2026-11-30); §3 "One Azure setup for test and prod" superseded by [ADR-0011](0011-separate-test-and-prod-environments.md) (2026-11-30): test and
+  prod get separate Azure environments. The stages, promotion and demo-data rules stay valid.
 - Date: 2026-11-30
 - Deciders: Repository owner (@hsnrzv); platform engineering (implementation)
 

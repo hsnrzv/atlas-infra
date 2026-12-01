@@ -3,6 +3,8 @@
 - Status: Proposed
 - Date: 2026-11-12
 - Deciders: Repository owner (@hsnrzv) — decision pending; platform engineering (recommendation)
+- Note from [ADR-0011](0011-separate-test-and-prod-environments.md) (2026-11-30): the vaults are `kv-atlas-test-gwc-001` and `kv-atlas-prod-gwc-001`, one per
+  resource group, each readable only by its own VM identity (`id-atlas-<stage>-gwc-001`).
 
 ## Context
 

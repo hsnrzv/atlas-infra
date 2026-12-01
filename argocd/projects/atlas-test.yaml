@@ -1,21 +1,20 @@
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: atlas
+  name: atlas-test
   namespace: argocd
   labels:
     app.kubernetes.io/part-of: ikigai-atlas
 spec:
-  description: IKIGAI ATLAS application stages on Azure (test, prod; ADR-0010).
+  description: IKIGAI ATLAS test stage on its own Azure VM and k3s cluster (ADR-0011).
   # Only this repository may be used as a source; images are referenced from manifests, not Git.
   sourceRepos:
     - https://github.com/hsnrzv/atlas-infra.git
-  # Only the two ATLAS namespaces on the cluster Argo CD runs in.
+  # Test and prod are separate clusters (ADR-0011); each cluster's Argo CD gets only its own project and
+  # Application, and this project can deploy only to the test namespace of the cluster Argo CD runs in.
   destinations:
     - server: https://kubernetes.default.svc
       namespace: atlas-test
-    - server: https://kubernetes.default.svc
-      namespace: atlas-prod
   # Cluster-scoped: only the environment Namespace objects (environments/<env>/namespace.yaml).
   clusterResourceWhitelist:
     - group: ""

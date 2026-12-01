@@ -11,6 +11,10 @@
 - Superseded in part by [ADR-0010](../adr/0010-three-stages-local-test-prod.md) (2026-11-30): the stages are now
   `local`, `test` and `prod`, so read "dev + staging" below as "test". Test and prod share one PostgreSQL server,
   which removes the 17 €/month of a second server: ≈ 61 €/month in year 1 and ≈ 88 €/month after it, with prod.
+- Superseded in part by [ADR-0011](../adr/0011-separate-test-and-prod-environments.md) (2026-11-30): test and prod
+  get separate Azure environments (`rg-atlas-test`, `rg-atlas`). Test uses the free quotas on a Standard_B2als_v2 VM;
+  prod uses a Standard_B2as_v2 VM and a PostgreSQL B2s server. The current figures are in
+  [§ Free tier and selected configuration](#free-tier-and-selected-configuration).
 
 ## Assumptions
 
@@ -214,7 +218,9 @@ subscription):
 one Standard_B2as_v2 VM for dev + staging from Phase 3. Prod is added in Phase 9 as a namespace on the same VM, with
 its own PostgreSQL server; the owner accepted the documented shared-node risk. That is ≈ 104 €/month at list prices,
 ≈ 78 €/month in the free year. The separate D2as_v5 prod VM (≈ 186 €/month) remains the upgrade path. Revisit AKS
-Standard if an SLA becomes a requirement.
+Standard if an SLA becomes a requirement. **Changed on 2026-11-30 by
+[ADR-0011](../adr/0011-separate-test-and-prod-environments.md):** one VM per stage (test Standard_B2als_v2, prod
+Standard_B2as_v2) in separate resource groups.
 
 **Region (open decision):** VM, disk, IP, load-balancer, PostgreSQL and AKS prices are identical in Germany West
 Central and West Europe. Germany West Central is cheaper for Container Apps; Static Web Apps prices were only returned
@@ -229,14 +235,14 @@ The free-service lists the owner supplied on 2026-11-12 were checked against thi
 
 | Free service (period) | Quota | Applies to |
 |---|---|---|
-| PostgreSQL Flexible Server (12 months) | 750 h B1ms, 32 GB storage, 32 GB backup | one server for a full month: the non-prod server |
-| Disk Storage (12 months) | 2 × P6 64 GB | the VM's P6 OS disk |
+| PostgreSQL Flexible Server (12 months) | 750 h B1ms, 32 GB storage, 32 GB backup | one server for a full month: the test server `psql-atlas-test-gwc-001` |
+| Disk Storage (12 months) | 2 × P6 64 GB | the P6 OS disks of the test VM and (if created in year 1) the prod VM |
 | Key Vault (12 months) | 10,000 operations | both vaults (ESO reads) |
 | Blob Storage (12 months) | 5 GB Hot LRS | weekly prod dumps (Phase 9; Cool tier costs cents) |
 | Bandwidth (always + 12 months) | 100 GB + 15 GB outbound | all egress |
 | Log Analytics (Azure Monitor, always) | 5 GB ingestion | optional workspace with a daily cap |
 | Microsoft Entra External ID (successor of the listed Azure AD B2C) | 50,000 MAU | app-user sign-in |
-| Linux VMs B2ats v2 / B2pts v2 (12 months) | 750 h each | **not usable**: 1 GiB RAM, below the k3s minimum |
+| Linux VMs B2ats v2 / B2pts v2 (12 months) | 750 h each | **not usable**: 1 GiB RAM, below the k3s server minimum of 2 GB; test uses Standard_B2als_v2 (4 GiB) instead ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)) |
 
 Free compute alternatives were also checked; none fits the accepted Argo CD model:
 - **App Service F1:** 60 CPU minutes per day, 1 GB memory, no custom domain, no SLA.
@@ -244,34 +250,39 @@ Free compute alternatives were also checked; none fits the accepted Argo CD mode
   0.5 vCPU / 1 GiB backend. Viable at ≈ 18–45 €/month with prod, but it has no Argo CD; the owner rejected it on
   2026-11-12.
 
-Selected configuration, EUR per month excluding VAT:
+Selected configuration ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)), EUR per month excluding
+VAT. Prices retrieved 2026-11-30 for Germany West Central. Prod resources exist from Phase 9 only, except the public
+DNS zone.
 
-| Line item | Phases 3–8, year 1 | Phases 3–8, after month 12 | Phase 9+, year 1 | Phase 9+, after month 12 |
+| Line item | test, year 1 | test, after month 12 | prod, year 1 | prod, after month 12 |
 |---|---|---|---|---|
-| VM Standard_B2as_v2 | 56.65 | 56.65 | 56.65 | 56.65 |
-| OS disk P6 | 0.00 | 10.08 | 0.00 | 10.08 |
+| VM | 28.32 (B2als_v2) | 28.32 | 56.65 (B2as_v2) | 56.65 |
+| OS disk P6 | 0.00 (free quota) | 10.08 | 0.00 (second free P6, if created in year 1) | 10.08 |
 | Public IPv4 | 3.29 | 3.29 | 3.29 | 3.29 |
-| PostgreSQL B1ms non-prod | 0.00 | 17.00 | 0.00 | 17.00 |
-| PostgreSQL B1ms prod | — | — | 17.00 | 17.00 |
-| Azure DNS public zone + private zone | 0.90 | 0.90 | 0.90 | 0.90 |
-| Key Vault, Blob, bandwidth, Log Analytics, External ID | ≈ 0 | < 0.50 | ≈ 0 | < 0.50 |
-| **Total** | **≈ 61** | **≈ 88** | **≈ 78** | **≈ 105** |
+| PostgreSQL | 0.00 (B1ms, free quota) | 17.00 | 56.13 (B2s) | 56.13 |
+| DNS: public zone + private zone | 0.90 | 0.90 | 0.90 | 0.90 |
+| Key Vault, Log Analytics, Blob, bandwidth, External ID | ≈ 0 | < 0.50 | ≈ 0 | < 0.50 |
+| **Total** | **≈ 33** | **≈ 60** | **≈ 117** | **≈ 127** |
+
+Phases 3–8 (test only): ≈ 33 €/month in year 1, ≈ 60 € after it. Phase 9+ (both): ≈ 150 € in year 1, ≈ 187 € after
+it. The earlier shared setup ([ADR-0010](../adr/0010-three-stages-local-test-prod.md), one B2as_v2 VM and one B1ms
+server for both stages) cost ≈ 61 / ≈ 88 €.
 
 Not included: VAT, the domain registration (external registrar), GitHub, and the Phase 10 store accounts.
 
 ## Budget alerts and teardown (before any resource is created)
 
 1. Create the subscription-level **budget** first (Cost Management → Budgets): monthly amount = chosen option's
-   estimate + 20% (75 € in the free year before Phase 9, 125 € afterwards; [ADR-0009](../adr/0009-azure-services-and-free-tier.md)); alerts at 50%, 80%, 100% actual and 100% forecast, sent to the owner's e-mail.
+   estimate + 20%, plus one budget per resource group (test 40 € in year 1 and 72 € after; prod 140 € and 155 €;
+   [ADR-0011](../adr/0011-separate-test-and-prod-environments.md)); alerts at 50%, 80%, 100% actual and 100% forecast, sent to the owner's e-mail.
 2. Enable **cost anomaly alerts** for the subscription.
-3. Put every resource in one resource group per environment group (e.g. `rg-atlas-nonprod`, `rg-atlas-prod`) and tag
-   it `project=ikigai-atlas`, `environment=<env>`, `owner=hsnrzv`, so cost is attributable and teardown is one
-   operation.
-4. **Teardown:** `az group delete --name rg-atlas-nonprod` removes everything in the group. Check afterwards for
+3. Put every resource in the resource group of its stage (`rg-atlas-test`, `rg-atlas`) and tag it `project=atlas`,
+   `stage=<stage>`, `owner=<you>`, so cost is attributable and teardown is one operation.
+4. **Teardown:** `az group delete --name rg-atlas-test` removes everything in the group. Check afterwards for
    resources outside the group (public IPs, disks, Key Vault in soft-deleted state, PostgreSQL long-term backups,
    AKS node resource group `MC_*` if AKS was used) and for active budgets. Key Vault soft-delete retains the vault
    name; purge only if protection settings allow and you are sure.
-5. To pause non-prod cheaply: stop (deallocate) the VM — compute stops billing; disks and the static IP keep billing.
+5. To pause test cheaply: stop (deallocate) the VM — compute stops billing; disks and the static IP keep billing.
    A stopped PostgreSQL Flexible Server stops compute billing but "remains stopped for seven days unless you restart
    it sooner" ([Microsoft Learn: Flexible Server overview](https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/overview),
    accessed 2026-11-12); storage keeps billing.
