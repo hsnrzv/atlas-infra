@@ -71,7 +71,7 @@ fixed: the budget comes first.
 |---|---|---|---|
 | INF-3.1 | Azure free account (pay-as-you-go within 30 days), subscription budget + `rg-atlas-test` budget 40 EUR with 50/80/100 % and anomaly alerts, `rg-atlas-test` with tags | owner approval | open |
 | INF-3.2 | Public DNS zone `<domain>` in `rg-atlas`, child zone `test.<domain>` in `rg-atlas-test` (NS delegation); Private DNS zone for the test PostgreSQL server | INF-3.1, domain | open |
-| INF-3.3 | Test network (VNet, NSG allow-list, public IP) and `vm-atlas-test-gwc-001` (B2ls_v2); cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager) | INF-3.1 | open |
+| INF-3.3 | Test network (VNet, NSG allow-list, public IP) and `vm-atlas-test-gwc-001` (B2ls_v2); cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager) | INF-3.1 | in progress: network and VM created 2026-12-01; `bootstrap/install.sh` and `cluster-bootstrap.md` written, not yet run |
 | INF-3.4 | `psql-atlas-test-gwc-001` (B1ms, free quota; database `atlas_test` + login; private access) | INF-3.2 | open |
 | INF-3.5 | Key Vault `kv-atlas-test-gwc-001` + `atlas-test-secrets` (SecretStore, ExternalSecrets); AppProject whitelist update | INF-3.3, ADR-0005 | open |
 | INF-3.6 | TLS: ClusterIssuer (DNS-01) + `atlas-tls` for test; `ingressClassName` set; Ingress IP allow-list for test | INF-3.2, INF-3.3 | open |

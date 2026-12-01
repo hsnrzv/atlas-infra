@@ -60,7 +60,7 @@ REQUIRE_KUBECONFORM=1 scripts/validate.sh            # what CI runs: fail if kub
 kubectl kustomize environments/test                  # inspect one rendered environment
 docker compose -f local/compose.yaml config -q       # validate the compose file
 yamllint --strict -c .yamllint.yaml .                # YAML style (CI)
-shellcheck scripts/*.sh local/*.sh                    # shell lint (CI)
+shellcheck scripts/*.sh local/*.sh bootstrap/*.sh   # shell lint (CI)
 ```
 
 `scripts/validate.sh` fails on: render errors, images without an explicit tag, any `latest` tag, prod images that are
@@ -80,6 +80,7 @@ environments/
 argocd/
   projects/atlas-<stage>.yaml  AppProject per cluster: this repo only, one namespace, whitelisted kinds
   applications/            atlas-test (automated sync) and atlas-prod (manual sync)
+bootstrap/install.sh       pinned k3s, Argo CD, cert-manager, ESO install on a stage VM (docs/runbooks/cluster-bootstrap.md)
 local/                     Docker Compose full stack (local stage, demo data) + edge nginx config + stack.sh
 policies/                  policy checks (what is enforced now, what is planned)
 scripts/validate.sh        render + validate all overlays
