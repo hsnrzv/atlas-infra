@@ -46,6 +46,11 @@ global; if one is taken, change the suffix and use the new name everywhere.
    with `QuotaExceeded`. In **Quotas → Compute**, region Germany West Central, request *Standard Basv2 Family vCPUs*
    = 4 (test B2als_v2 + prod B2as_v2), *Standard Bsv2 Family vCPUs* = 2 (test B2ls_v2) and, if lower,
    *Total Regional vCPUs* = 4. Small requests are usually approved within minutes.
+6. PostgreSQL region access: if the create form says "Subscription … is not allowed to provision in 'Germany West
+   Central'", open **Help + support → Create a support request**, issue type *Service and subscription limits
+   (quotas)*, quota type *Azure Database for PostgreSQL Flexible Server*, and request **region access** for Germany
+   West Central (Burstable, 2 vCores). The Basic support plan covers quota requests; approval can take up to a few
+   business days. Do not pick another region: VNet integration needs the server in the VNet's region.
 
 ## 2. Test environment (`rg-atlas-test`, now)
 
