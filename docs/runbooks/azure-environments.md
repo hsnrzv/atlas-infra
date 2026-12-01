@@ -65,10 +65,22 @@ global; if one is taken, change the suffix and use the new name everywhere.
 | 12 | Lock (optional) | `CanNotDelete` on `rg-atlas-test`; without it, a teardown is a single `az group delete` |
 
 After step 8, create the database and the application login from the VM. The server is reachable only inside the
-VNet. Use `az vm run-command invoke` or SSH, and install `postgresql-client`:
+VNet. Use `az vm run-command invoke` or SSH, and install a client that matches the server version (Ubuntu 24.04
+ships only version 16):
+
+```sh
+sudo apt-get install -y postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+sudo apt-get install -y postgresql-client-18
+psql "host=psql-atlas-test-gwc-001.postgres.database.azure.com port=5432 dbname=postgres user=atlasadmin sslmode=require"
+```
+
+The admin login is not a superuser: it may set another role as a database owner only after granting that role to
+itself.
 
 ```sql
 CREATE ROLE atlas_test LOGIN PASSWORD '<generated>' CONNECTION LIMIT 20;
+GRANT atlas_test TO atlasadmin;
 CREATE DATABASE atlas_test OWNER atlas_test;
 REVOKE ALL ON DATABASE atlas_test FROM PUBLIC;
 ```
