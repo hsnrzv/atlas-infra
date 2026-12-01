@@ -5,7 +5,9 @@
   The two stages share no network, server, vault or identity.
 - Scope: Azure resources only. Installing k3s, Argo CD, External Secrets Operator and cert-manager on a VM is
   `cluster-bootstrap.md` (Phase 3).
-- Last rehearsed: never. Update this line after the first run.
+- Last rehearsed: never. Progress of the first run: on 2026-12-01 both resource groups, VNets, NSGs and public IPs
+  exist (test and prod). The prod network was created before Phase 9; only its public IP costs money (3.29 €/month).
+- Subnet names are the same in both VNets (`snet-atlas-vm`, `snet-atlas-psql`); the VNet name carries the stage.
 
 ## Prerequisites
 
@@ -45,12 +47,12 @@ global; if one is taken, change the suffix and use the new name everywhere.
 |---|---|---|
 | 1 | Resource group `rg-atlas-test` | region Germany West Central; tags `project=atlas`, `stage=test`, `owner=<you>` |
 | 2 | Budget `bud-atlas-test` (scope: the resource group) | 40 €/month (72 € after month 12); alerts at 50, 80 and 100 % actual and 100 % forecast |
-| 3 | VNet `vnet-atlas-test-gwc-001` | address space `10.20.0.0/16`; subnet `snet-atlas-vm-test-gwc-001` `10.20.1.0/24`; subnet `snet-atlas-psql-test-gwc-001` `10.20.2.0/24` **delegated to `Microsoft.DBforPostgreSQL/flexibleServers`**; no peering |
-| 4 | NSG `nsg-atlas-vm-test-gwc-001`, associated with `snet-atlas-vm-test-gwc-001` | inbound: allow TCP 443 and 80 from `<owner-ip>/32` (priority 100 and 110); allow TCP 22 from `<owner-ip>/32` (120), or no SSH rule and use Run Command; nothing else (the default rules deny the rest) |
+| 3 | VNet `vnet-atlas-test-gwc-001` | address space `10.1.0.0/16`; subnet `snet-atlas-vm` `10.1.0.0/24`; subnet `snet-atlas-psql` `10.1.1.0/24` **delegated to `Microsoft.DBforPostgreSQL/flexibleServers`**; no peering |
+| 4 | NSG `nsg-atlas-vm-test-gwc-001`, associated with `snet-atlas-vm` | inbound: allow TCP 443 and 80 from `<owner-ip>/32` (priority 100 and 110); allow TCP 22 from `<owner-ip>/32` (120), or no SSH rule and use Run Command; nothing else (the default rules deny the rest) |
 | 5 | Public IP `pip-atlas-vm-test-gwc-001` | SKU Standard, static, IPv4 |
 | 6 | Managed identity `id-atlas-test-gwc-001` | user-assigned |
-| 7 | VM `vm-atlas-test-gwc-001` | **Standard_B2als_v2**; Ubuntu Server 24.04 LTS x64 Gen2; SSH key authentication; OS disk **Premium SSD P6 (64 GiB)**, the free disk quota; NIC in `snet-atlas-vm-test-gwc-001` with `pip-atlas-vm-test-gwc-001`; NIC NSG "None" (the subnet NSG applies); identity `id-atlas-test-gwc-001`; boot diagnostics with a managed storage account; auto-shutdown off |
-| 8 | PostgreSQL Flexible Server `psql-atlas-test-gwc-001` | PostgreSQL 18; **Burstable B1ms** (the free quota); storage 32 GiB, auto-grow **off**; high availability off; backup retention 7 days, locally redundant; networking **private access (VNet integration)** in `snet-atlas-psql-test-gwc-001`; private DNS zone `atlas-test.private.postgres.database.azure.com`, linked to the test VNet only; admin login `atlasadmin` with a generated password, stored in the Key Vault (step 9) |
+| 7 | VM `vm-atlas-test-gwc-001` | **Standard_B2als_v2**; Ubuntu Server 24.04 LTS x64 Gen2; SSH key authentication; OS disk **Premium SSD P6 (64 GiB)**, the free disk quota; NIC in `snet-atlas-vm` with `pip-atlas-vm-test-gwc-001`; NIC NSG "None" (the subnet NSG applies); identity `id-atlas-test-gwc-001`; boot diagnostics with a managed storage account; auto-shutdown off |
+| 8 | PostgreSQL Flexible Server `psql-atlas-test-gwc-001` | PostgreSQL 18; **Burstable B1ms** (the free quota); storage 32 GiB, auto-grow **off**; high availability off; backup retention 7 days, locally redundant; networking **private access (VNet integration)** in `snet-atlas-psql`; private DNS zone `atlas-test.private.postgres.database.azure.com`, linked to the test VNet only; admin login `atlasadmin` with a generated password, stored in the Key Vault (step 9) |
 | 9 | Key Vault `kv-atlas-test-gwc-001` | Standard; **Azure RBAC** permission model; soft delete 7 days; purge protection off (test can be torn down); public access only from `<owner-ip>`, or disabled once ESO works; roles: you get *Key Vault Secrets Officer*, `id-atlas-test-gwc-001` gets *Key Vault Secrets User* |
 | 10 | Public DNS: child zone `test.<domain>` | create it in `rg-atlas-test`; `A` record `@` → the IP of `pip-atlas-vm-test-gwc-001`; give `id-atlas-test-gwc-001` the role *DNS Zone Contributor* on **this zone only**, for cert-manager DNS-01; the delegation is step 3.2 |
 | 11 | Log Analytics `log-atlas-test-gwc-001` (optional) | daily cap 0.1 GB, retention 30 days |
@@ -101,7 +103,7 @@ differs from the test steps; everything else is the same with `prod` in the name
 |---|---|---|
 | 1 | Lock | **`CanNotDelete` on `rg-atlas`** (required) |
 | 2 | Budget `bud-atlas-prod` | 140 €/month (155 € after month 12) |
-| 3 | VNet `vnet-atlas-prod-gwc-001` | `10.10.0.0/16`; subnets `snet-atlas-vm-prod-gwc-001` `10.10.1.0/24` and `snet-atlas-psql-prod-gwc-001` `10.10.2.0/24` (delegated); **no peering with test** |
+| 3 | VNet `vnet-atlas-prod-gwc-001` | `10.0.0.0/16`; subnets `snet-atlas-vm` `10.0.0.0/24` and `snet-atlas-psql` `10.0.1.0/24` (delegated); **no peering with test** |
 | 4 | NSG `nsg-atlas-vm-prod-gwc-001` | TCP 80 and 443 from `Internet` **only after the Phase 9 exit criteria are met** (until then from `<owner-ip>/32`); SSH as for test |
 | 5 | Public IP `pip-atlas-vm-prod-gwc-001` | Standard, static; `A` record `@` in `<domain>` |
 | 6 | Managed identity `id-atlas-prod-gwc-001` | user-assigned; *Key Vault Secrets User* on the prod vault and *DNS Zone Contributor* on `<domain>` only |

@@ -53,8 +53,8 @@ comes from separate resource groups, networks, identities, vaults and RBAC scope
 | Item | test (`rg-atlas-test`) | prod (`rg-atlas`) |
 |---|---|---|
 | Resource group, tags | `rg-atlas-test`, `project=atlas`, `stage=test`, `owner=<you>`; `CanNotDelete` lock optional | `rg-atlas`, `stage=prod`; **`CanNotDelete` lock** |
-| VNet (no peering between them) | `vnet-atlas-test-gwc-001` `10.20.0.0/16` | `vnet-atlas-prod-gwc-001` `10.10.0.0/16` |
-| Subnets | `snet-atlas-vm-test-gwc-001` `10.20.1.0/24`; `snet-atlas-psql-test-gwc-001` `10.20.2.0/24` (delegated to `Microsoft.DBforPostgreSQL/flexibleServers`) | `snet-atlas-vm-prod-gwc-001` `10.10.1.0/24`; `snet-atlas-psql-prod-gwc-001` `10.10.2.0/24` (delegated) |
+| VNet (no peering between them) | `vnet-atlas-test-gwc-001` `10.1.0.0/16` | `vnet-atlas-prod-gwc-001` `10.0.0.0/16` |
+| Subnets | `snet-atlas-vm` `10.1.0.0/24`; `snet-atlas-psql` `10.1.1.0/24` (delegated to `Microsoft.DBforPostgreSQL/flexibleServers`) | `snet-atlas-vm` `10.0.0.0/24`; `snet-atlas-psql` `10.0.1.0/24` (delegated) |
 | NSG on the VM subnet | `nsg-atlas-vm-test-gwc-001`: 80/443 **only from the owner's IPs** until Phase 9; SSH only from the owner's IP (or none; use Run Command) | `nsg-atlas-vm-prod-gwc-001`: 80/443 from the internet once Phase 9 allows it; SSH as for test |
 | Public IP (Standard, static) | `pip-atlas-vm-test-gwc-001` | `pip-atlas-vm-prod-gwc-001` |
 | VM (Ubuntu 24.04 LTS, Premium SSD P6 OS disk, user-assigned managed identity `id-atlas-<stage>-gwc-001`, [ADR-0005](0005-secrets-management.md)) | `vm-atlas-test-gwc-001`, **Standard_B2als_v2** (2 vCPU, 4 GiB): smallest size that runs the same k3s stack (§2) | `vm-atlas-prod-gwc-001`, **Standard_B2as_v2** (2 vCPU, 8 GiB) |
