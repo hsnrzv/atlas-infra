@@ -150,7 +150,7 @@ flowchart LR
 | Container registry | GHCR | Proposed; sibling workflows build but do not push | [ADR-0007](../adr/0007-image-publishing-and-promotion.md) |
 | Blob storage | General Purpose v2, Cool tier, for weekly prod `pg_dump` | Proposed (Phase 9) | [ADR-0004](../adr/0004-database-hosting.md) |
 | Metrics/logging | stdout JSON logs + `kubectl logs`/`kubectl top`; Azure Monitor platform metrics and a few alerts; optional Log Analytics within the 5 GB free quota | Proposed | [§ Observability](#observability-at-minimal-cost) |
-| DNS | Azure DNS public zone (records, DNS-01) + Private DNS zone (PostgreSQL private access), ≈ 0.45 €/month each | Accepted; domain open | [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
+| DNS | Azure DNS public zone (records, DNS-01) + Private DNS zone (PostgreSQL private access), ≈ 0.45 €/month each | Accepted; domain `myatlas.dev` (IONOS) | [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
 | Identity provider | Microsoft Entra External ID (external tenant, free up to 50,000 MAU, sign-up disabled) | Accepted; not created (Phase 4–9) | `atlas-microservices` ADR-0005, [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
 
 ## GitOps structure
@@ -212,16 +212,17 @@ placeholder.
   The frontend image itself returns 404 for `/api/` so routing mistakes are visible. `/actuator/*` is **not** routed
   by the Ingress; probes are in-cluster only. The local edge proxy additionally exposes `/actuator/health` for
   convenience, which is a documented difference.
-- **Hosts:** `test.atlas.example.com` and `atlas.example.com` are placeholders. The domain is
-  an open decision. The Azure DNS zone costs ≈ 0.45 €/month; the domain is bought from an external registrar
-  ([ADR-0009](../adr/0009-azure-services-and-free-tier.md)).
+- **Hosts:** `test.myatlas.dev` (test) and `myatlas.dev` (prod). The domain is registered at IONOS; its name servers
+  point to the Azure DNS zone `myatlas.dev`, and `test.myatlas.dev` is a delegated child zone. Each zone costs
+  ≈ 0.45 €/month ([ADR-0009](../adr/0009-azure-services-and-free-tier.md)). `.dev` is on the HSTS preload list, so
+  browsers use HTTPS only.
 - **Controller:** Traefik bundled with k3s (proposed). `ingressClassName` stays unset, so the cluster default class is
   used, until ADR-0003 is accepted.
 - **Certificates (Proposed):** cert-manager with Let's Encrypt.
   - Test is restricted to allow-listed IPs until Phase 9, and HTTP-01 challenges need inbound port 80
     from the internet. Therefore the recommended solver is **DNS-01 with Azure DNS**, authenticated by managed or
-    workload identity. The test identity has *DNS Zone Contributor* only on the child zone `test.<domain>`, the prod
-    identity only on `<domain>` ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)).
+    workload identity. The test identity has *DNS Zone Contributor* only on the child zone `test.myatlas.dev`, the prod
+    identity only on `myatlas.dev` ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)).
   - HTTP-01 is acceptable for prod once it is public.
   - An overlay adds `cert-manager.io/cluster-issuer: <issuer>` to the Ingress; the Secret `atlas-tls` is then
     issued and renewed automatically.
@@ -485,10 +486,10 @@ when they are introduced.
 4. Phase 3:
    1. free account (then pay-as-you-go), budget and alerts;
    2. `rg-atlas-test` with its network, VM, PostgreSQL (database `atlas_test`) and Key Vault, plus the prod DNS zone
-      for the delegation of `test.<domain>` ([runbooks/azure-environments.md](../runbooks/azure-environments.md));
+      for the delegation of `test.myatlas.dev` ([runbooks/azure-environments.md](../runbooks/azure-environments.md));
    3. k3s bootstrap with Argo CD, ESO and cert-manager on the test VM;
    4. AppProject and Application `atlas-test`;
-   5. TLS (DNS-01 on `test.<domain>`);
+   5. TLS (DNS-01 on `test.myatlas.dev`);
    6. `atlas-test` live (allow-listed);
    7. OpenAPI publishing.
 5. Phase 4: PostSync smoke test; E2E against test (Phase 4 exit); promotion workflow;
@@ -603,7 +604,7 @@ Later phases:
 | — | Image publishing and promotion | GHCR, `main-<sha>` + `X.Y.Z` tags on the same digest, bot PR for test, reviewed PR + manual sync for prod | One extra cross-repo credential (GitHub App) | [ADR-0007](../adr/0007-image-publishing-and-promotion.md) |
 | — | Migration execution | Startup Flyway until Phase 9; PreSync Job with a separate DDL role for test/prod from Phase 9 | Simplicity now vs least privilege and clean failure later; needs a backend migrate-only mode | [ADR-0008](../adr/0008-database-migration-execution.md) |
 | — | GHCR package visibility | Private until the owner decides repository visibility; pull Secret via ESO | Private needs `ghcr-pull`; public needs none | [ADR-0007](../adr/0007-image-publishing-and-promotion.md) |
-| — | Domain and TLS issuer | Owner-chosen domain; Azure DNS + cert-manager DNS-01 (works with IP allow-lists) | ≈ 0.45 €/month DNS zone plus the registrar fee vs manual certificates | [§ TLS and ingress](#tls-and-ingress) |
+| — | Domain and TLS issuer | `myatlas.dev` (IONOS); Azure DNS + cert-manager DNS-01 (works with IP allow-lists) | ≈ 0.45 €/month DNS zone plus the registrar fee vs manual certificates | [§ TLS and ingress](#tls-and-ingress) |
 | — | LICENSE | No LICENSE file until the owner decides (contract rule) | Without a license, others have no reuse rights; fine for a private project | README |
 | §21.1 (input only) | Identity provider | **Decided 2026-11-12:** Microsoft Entra External ID (free up to 50,000 MAU). Infra impact: OIDC configuration (issuer, client IDs) in Phase 9; no IdP workload in the cluster; Keycloak stays an optional local test profile. | — | `atlas` roadmap, `atlas-microservices` ADR-0005, [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
 
@@ -647,7 +648,7 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [ ] **INF-3.1** Azure free account (then pay-as-you-go upgrade within 30 days), subscription budget, anomaly alerts,
       `rg-atlas-test` with tags and budget 40 € (before any other resource;
       [runbooks/azure-environments.md](../runbooks/azure-environments.md))
-- [ ] **INF-3.2** Public DNS zone `<domain>` in `rg-atlas`, child zone `test.<domain>` in `rg-atlas-test` (NS delegation);
+- [ ] **INF-3.2** Public DNS zone `myatlas.dev` in `rg-atlas`, child zone `test.myatlas.dev` in `rg-atlas-test` (NS delegation);
       Private DNS zone for the test PostgreSQL server
 - [ ] **INF-3.3** Test network (`vnet-atlas-test-gwc-001`, NSG allow-list, public IP) and `vm-atlas-test-gwc-001`
       (B2ls_v2); cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager)

@@ -1,7 +1,7 @@
-# Placeholder host (RFC 2606 documentation domain); the real domain is an open decision.
+# Public host of the prod stage; its DNS zone is in Azure DNS (docs/runbooks/azure-environments.md).
 - op: replace
   path: /spec/rules/0/host
-  value: atlas.example.com
+  value: myatlas.dev
 - op: replace
   path: /spec/tls/0/hosts/0
-  value: atlas.example.com
+  value: myatlas.dev
