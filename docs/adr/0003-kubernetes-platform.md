@@ -5,7 +5,7 @@
 - Date: 2026-11-12
 - Deciders: Repository owner (@hsnrzv); platform engineering (recommendation)
 - Amended by [ADR-0010](0010-three-stages-local-test-prod.md) (2026-11-30): the VM hosts the namespaces `atlas-test` and `atlas-prod`; `atlas-dev` and `atlas-staging` are retired.
-- Amended by [ADR-0011](0011-separate-test-and-prod-environments.md) (2026-11-30): each stage gets its own k3s VM: `vm-atlas-test-gwc-001` (Standard_B2als_v2)
+- Amended by [ADR-0011](0011-separate-test-and-prod-environments.md) (2026-11-30): each stage gets its own k3s VM: `vm-atlas-test-gwc-001` (Standard_B2ls_v2)
   and `vm-atlas-prod-gwc-001` (Standard_B2as_v2). Prod no longer shares a VM with test.
 
 ## Context

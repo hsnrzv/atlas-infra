@@ -104,7 +104,7 @@ sizes. Setup: [docs/runbooks/azure-environments.md](docs/runbooks/azure-environm
 | Stage | Where | Namespace | Argo CD sync | Replicas (backend/frontend) | Demo data |
 |---|---|---|---|---|---|
 | `local` | developer machine: Docker Compose (`local/stack.sh up`) or the sibling repos' own dev servers | — | — | 1/1 | yes (backend profile `local`) |
-| `test` | `rg-atlas-test`: k3s VM B2als_v2, PostgreSQL B1ms | `atlas-test` | automated, prune + self-heal | 1/1 | no |
+| `test` | `rg-atlas-test`: k3s VM B2ls_v2, PostgreSQL B1ms | `atlas-test` | automated, prune + self-heal | 1/1 | no |
 | `prod` | `rg-atlas` (from Phase 9): k3s VM B2as_v2, PostgreSQL B2s | `atlas-prod` | manual | 2/2 (+ PodDisruptionBudgets) | no |
 
 Each cluster applies only its own AppProject (`argocd/projects/atlas-<stage>.yaml`) and Application, so the test

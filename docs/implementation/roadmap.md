@@ -7,7 +7,7 @@
   `environments/dev` became `environments/test` (automated bumps, e2e acceptance); `staging` is retired. Demo data exists only
   on `local`.
 - **Azure environments (2026-11-30, [ADR-0011](../adr/0011-separate-test-and-prod-environments.md)):** test and prod are separate: `rg-atlas-test` (free quotas, VM
-  B2als_v2, PostgreSQL B1ms) and `rg-atlas` (VM B2as_v2, PostgreSQL B2s, from Phase 9), each with its own VNet, NSG,
+  B2ls_v2, PostgreSQL B1ms) and `rg-atlas` (VM B2as_v2, PostgreSQL B2s, from Phase 9), each with its own VNet, NSG,
   public IP, k3s cluster, Argo CD, Key Vault and identity. Setup:
   [runbooks/azure-environments.md](../runbooks/azure-environments.md). Older rows that name `dev`/`staging` are kept as history.
 - Purpose: set the order in which the platform is built, with an explicit gate between phases, the cost gates, and
@@ -64,14 +64,14 @@ an automated bump PR here that passes `manifests-ci`. **Status 2026-11-27:** met
 
 ### Phase 3 — Azure test environment (creates paid resources)
 
-**Needs explicit owner approval** (≈ 33 EUR/month in the free year, ≈ 60 EUR after it, ADR-0011) and the region confirmed. Order is
+**Needs explicit owner approval** (≈ 36 EUR/month in the free year, ≈ 64 EUR after it, ADR-0011) and the region confirmed. Order is
 fixed: the budget comes first.
 
 | ID | Item | Depends on | Status |
 |---|---|---|---|
 | INF-3.1 | Azure free account (pay-as-you-go within 30 days), subscription budget + `rg-atlas-test` budget 40 EUR with 50/80/100 % and anomaly alerts, `rg-atlas-test` with tags | owner approval | open |
 | INF-3.2 | Public DNS zone `<domain>` in `rg-atlas`, child zone `test.<domain>` in `rg-atlas-test` (NS delegation); Private DNS zone for the test PostgreSQL server | INF-3.1, domain | open |
-| INF-3.3 | Test network (VNet, NSG allow-list, public IP) and `vm-atlas-test-gwc-001` (B2als_v2); cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager) | INF-3.1 | open |
+| INF-3.3 | Test network (VNet, NSG allow-list, public IP) and `vm-atlas-test-gwc-001` (B2ls_v2); cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager) | INF-3.1 | open |
 | INF-3.4 | `psql-atlas-test-gwc-001` (B1ms, free quota; database `atlas_test` + login; private access) | INF-3.2 | open |
 | INF-3.5 | Key Vault `kv-atlas-test-gwc-001` + `atlas-test-secrets` (SecretStore, ExternalSecrets); AppProject whitelist update | INF-3.3, ADR-0005 | open |
 | INF-3.6 | TLS: ClusterIssuer (DNS-01) + `atlas-tls` for test; `ingressClassName` set; Ingress IP allow-list for test | INF-3.2, INF-3.3 | open |

@@ -5,8 +5,8 @@
 - Deciders: Repository owner (@hsnrzv); platform engineering (review of the free-service lists)
 - Amended by [ADR-0010](0010-three-stages-local-test-prod.md) (2026-11-30): one PostgreSQL server for test and prod (≈ 61 €/month in year 1, ≈ 88 €/month after); `atlas_test`/`atlas_prod` replace `atlas_dev`/`atlas_staging`.
 - Amended by [ADR-0011](0011-separate-test-and-prod-environments.md) (2026-11-30): separate resource groups `rg-atlas-test` and `rg-atlas`. Free quotas go to
-  test (PostgreSQL B1ms, P6 disks); prod uses paid sizes. The test VM is Standard_B2als_v2 because the free 1 GiB
-  sizes stay below the k3s minimum. Costs: test ≈ 33 €/month in year 1 (≈ 60 € after), prod ≈ 117 € (≈ 127 € after).
+  test (PostgreSQL B1ms, P6 disks); prod uses paid sizes. The test VM is Standard_B2ls_v2 because the free 1 GiB
+  sizes stay below the k3s minimum. Costs: test ≈ 36 €/month in year 1 (≈ 64 € after), prod ≈ 117 € (≈ 127 € after).
 
 ## Context
 

@@ -97,7 +97,7 @@
 | Environment | Purpose (§15.1) | Runs on | Namespace | Database | Sync | Exposure |
 |---|---|---|---|---|---|---|
 | `local` | development; the only stage with demo data (backend profile `local`) | Docker Compose (`local/compose.yaml`, `local/stack.sh`) or the sibling repos' dev servers | — | `postgres:18.6-alpine` container, password `atlas` (local only) | — | `127.0.0.1` only |
-| `test` | integration of every `main` commit, E2E acceptance (Phase 4 exit), release candidates | k3s on `vm-atlas-test-gwc-001` (Standard_B2als_v2) in `rg-atlas-test` ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)) | `atlas-test` | `psql-atlas-test-gwc-001` (B1ms, free quota), database `atlas_test` | Argo CD automated (prune + self-heal) | allow-listed IPs until Phase 9 |
+| `test` | integration of every `main` commit, E2E acceptance (Phase 4 exit), release candidates | k3s on `vm-atlas-test-gwc-001` (Standard_B2ls_v2) in `rg-atlas-test` ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)) | `atlas-test` | `psql-atlas-test-gwc-001` (B1ms, free quota), database `atlas_test` | Argo CD automated (prune + self-heal) | allow-listed IPs until Phase 9 |
 | `prod` | user data | k3s on `vm-atlas-prod-gwc-001` (Standard_B2as_v2) in `rg-atlas`, from Phase 9 | `atlas-prod` | `psql-atlas-prod-gwc-001` (B2s, 35-day PITR), database `atlas_prod` | Argo CD manual | public HTTPS, authentication required |
 
 - Three stages since 2026-11-30 ([ADR-0010](../adr/0010-three-stages-local-test-prod.md)); `dev` and `staging` are
@@ -116,7 +116,7 @@ flowchart LR
   dev_user -. "sign-in (Phase 9)" .-> idp["Microsoft Entra External ID"]
   dev_user -->|HTTPS| ing_p
   subgraph rgt["rg-atlas-test (ADR-0011)"]
-    subgraph vmt["vm-atlas-test-gwc-001: k3s, B2als_v2"]
+    subgraph vmt["vm-atlas-test-gwc-001: k3s, B2ls_v2"]
       ing["Traefik Ingress"] --> fe_t["atlas-test: frontend"] & be_t["atlas-test: backend"]
       argo_t["Argo CD (test)"]
     end
@@ -140,7 +140,7 @@ flowchart LR
 | Component (§15.3) | Proposed choice | Status 2026-11-12 | Decision record |
 |---|---|---|---|
 | Azure account | free account, upgraded to pay-as-you-go within 30 days; budget first | Accepted; not created (Phase 3) | [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
-| Kubernetes cluster | k3s, one Azure VM per stage: test Standard_B2als_v2, prod Standard_B2as_v2 | Accepted; not created | [ADR-0003](../adr/0003-kubernetes-platform.md), [ADR-0011](../adr/0011-separate-test-and-prod-environments.md) |
+| Kubernetes cluster | k3s, one Azure VM per stage: test Standard_B2ls_v2, prod Standard_B2as_v2 | Accepted; not created | [ADR-0003](../adr/0003-kubernetes-platform.md), [ADR-0011](../adr/0011-separate-test-and-prod-environments.md) |
 | Argo CD | upstream Argo CD (latest release v3.6.1 on 2026-11-04), version pinned at bootstrap | AppProject and Applications written, not applied | [ADR-0002](../adr/0002-gitops-argocd-kustomize-separate-infra-repo.md) (Accepted) |
 | Ingress controller + TLS | Traefik bundled with k3s; cert-manager (v1.21.3) with ACME DNS-01 | Ingress manifests written; controller and issuer Proposed | [§ TLS and ingress](#tls-and-ingress) |
 | Frontend serving | nginx-unprivileged container behind the same Ingress | manifests written | [ADR-0006](../adr/0006-frontend-hosting.md) |
@@ -429,7 +429,7 @@ Rules for this plan:
 2. One resource group per stage, `rg-atlas-test` and `rg-atlas` ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)), each with tags `project`, `stage`,
    `owner` and its own budget.
 3. Expected run rate ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md); DNS included, VAT excluded):
-   - test: ≈ **33 €/month** in the free year, ≈ **60 €/month** after it (budget 40 €, then 72 €);
+   - test: ≈ **36 €/month** in the free year, ≈ **64 €/month** after it (budget 40 €, then 72 €);
    - prod (from Phase 9): ≈ **117 €/month** in the free year, ≈ **127 €/month** after it (budget 140 €, then 155 €);
    - raise the budgets before month 13.
 4. Pause test: deallocate the VM and stop the PostgreSQL server. It restarts automatically after seven days.
@@ -553,7 +553,7 @@ when they are introduced.
 | Test and prod drift apart (two clusters, two servers) | an upgrade works on test but not on prod | the same pinned versions on both clusters; upgrades go to test first; the same Kustomize base ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)) |
 | Free year ends (month 13) | test rises by ≈ 27 €/month, prod by ≈ 10 €/month | budgets raised (test 72 €, prod 155 €), reminder at month 12 ([ADR-0009](../adr/0009-azure-services-and-free-tier.md), [ADR-0010](../adr/0010-three-stages-local-test-prod.md)) |
 | B-series CPU credits exhausted | slow or unavailable test or prod | monitor credits; move prod to D2as_v5 (+11.54 €/month) |
-| Memory pressure (controllers + one stage on 4 GiB test / 8 GiB prod) | evictions | requests sized; measure with `kubectl top` after bootstrap; test can move to B2as_v2 (+28.33 €/month) |
+| Memory pressure (controllers + one stage on 4 GiB test / 8 GiB prod) | evictions | requests sized; measure with `kubectl top` after bootstrap; test can move to B2as_v2 (+24.68 €/month) |
 | Migration incompatible with the running version | errors during rollout, failed rollback | expand/contract rule, N−1 compatibility test, PreSync Job for test/prod |
 | Cost overrun / forgotten resources | unexpected bill | budget first, anomaly alerts, tagging, teardown procedure, cleanup automation (Phase 9) |
 | Workload identity on k3s needs a public OIDC issuer | setup complexity | VM managed identity fallback ([ADR-0005](../adr/0005-secrets-management.md)) |
@@ -593,7 +593,7 @@ Later phases:
 
 | # | Decision | Recommended default | Main trade-off | Record |
 |---|---|---|---|---|
-| §21.2 | Kubernetes platform | **Decided 2026-11-12, changed 2026-11-30 ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)):** k3s, one VM per stage: test Standard_B2als_v2, prod Standard_B2as_v2 (Phase 9). Test ≈ 33 → 60 €/month, prod ≈ 117 → 127 €/month (free year → after). | Lowest cost with Argo CD and full isolation of prod, but no control-plane SLA and two clusters to upgrade. AKS Free + Standard ≈ 725 €/month. | [ADR-0003](../adr/0003-kubernetes-platform.md) |
+| §21.2 | Kubernetes platform | **Decided 2026-11-12, changed 2026-11-30 ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)):** k3s, one VM per stage: test Standard_B2ls_v2, prod Standard_B2as_v2 (Phase 9). Test ≈ 36 → 64 €/month, prod ≈ 117 → 127 €/month (free year → after). | Lowest cost with Argo CD and full isolation of prod, but no control-plane SLA and two clusters to upgrade. AKS Free + Standard ≈ 725 €/month. | [ADR-0003](../adr/0003-kubernetes-platform.md) |
 | §21.3 | Database hosting | **Decided 2026-11-12, changed 2026-11-30 ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)):** Flexible Server, PostgreSQL 18, private access: test B1ms on the free quota, prod B2s (56.13 €/month) | managed PITR backups vs a stateful node and our own backups if self-hosted | [ADR-0004](../adr/0004-database-hosting.md) |
 | §21.4 | Frontend hosting | nginx container behind the same Ingress; Argo CD deploys it like the backend | Simplest GitOps and same-origin `/api` (no CORS), vs a static host's CDN and zero server cost but a second deployment path outside Argo CD | [ADR-0006](../adr/0006-frontend-hosting.md) |
 | §21.10 | Production secrets | Key Vault + External Secrets Operator; workload identity, with VM managed identity as fallback | Rotation without commits and audit, vs an extra operator. SOPS/Sealed Secrets keep ciphertext in Git and tie it to cluster keys. | [ADR-0005](../adr/0005-secrets-management.md) |
@@ -650,7 +650,7 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [ ] **INF-3.2** Public DNS zone `<domain>` in `rg-atlas`, child zone `test.<domain>` in `rg-atlas-test` (NS delegation);
       Private DNS zone for the test PostgreSQL server
 - [ ] **INF-3.3** Test network (`vnet-atlas-test-gwc-001`, NSG allow-list, public IP) and `vm-atlas-test-gwc-001`
-      (B2als_v2); cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager)
+      (B2ls_v2); cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager)
 - [ ] **INF-3.4** `psql-atlas-test-gwc-001` (B1ms, free quota; database `atlas_test` + login; private access)
 - [ ] **INF-3.5** Key Vault (test) + `atlas-test-secrets` Application (SecretStore, ExternalSecrets); AppProject whitelist
       update

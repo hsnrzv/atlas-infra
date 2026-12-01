@@ -1,6 +1,6 @@
 # ADR-0011: Separate Azure environments for test and prod — free tier for test, paid sizes for prod
 
-- Status: Accepted (2026-11-30)
+- Status: Accepted (2026-11-30); test VM size amended 2026-12-01 (§2)
 - Date: 2026-11-30
 - Deciders: Repository owner (@hsnrzv); platform engineering (sizing and review)
 - Supersedes: [ADR-0010](0010-three-stages-local-test-prod.md) §3 "One Azure setup for test and prod" and its
@@ -25,6 +25,7 @@ Facts (prices: Azure Retail Prices API, `germanywestcentral`, EUR excluding VAT,
 |---|---|---|---|
 | VM Standard_B2ats_v2 (B1s and B2pts_v2 are alike) | 2 / **1 GiB** | 7.08 | yes, 750 h |
 | VM Standard_B2als_v2 | 2 / 4 GiB | 28.32 | no |
+| VM Standard_B2ls_v2 (Intel; retrieved 2026-12-01) | 2 / 4 GiB | 31.97 | no |
 | VM Standard_B2as_v2 | 2 / 8 GiB | 56.65 | no |
 | PostgreSQL Flexible Server B1ms + 32 GiB storage | 1 / 2 GiB | 13.07 + 3.94 = 17.00 | yes, 750 h + 32 GB storage + 32 GB backup |
 | PostgreSQL Flexible Server B2s + 32 GiB storage | 2 / 4 GiB | 52.19 + 3.94 = 56.13 | no |
@@ -53,11 +54,11 @@ comes from separate resource groups, networks, identities, vaults and RBAC scope
 | Item | test (`rg-atlas-test`) | prod (`rg-atlas`) |
 |---|---|---|
 | Resource group, tags | `rg-atlas-test`, `project=atlas`, `stage=test`, `owner=<you>`; `CanNotDelete` lock optional | `rg-atlas`, `stage=prod`; **`CanNotDelete` lock** |
-| VNet (no peering between them) | `vnet-atlas-test-gwc-001` `10.20.0.0/16` | `vnet-atlas-prod-gwc-001` `10.10.0.0/16` |
-| Subnets | `snet-atlas-vm-test-gwc-001` `10.20.1.0/24`; `snet-atlas-psql-test-gwc-001` `10.20.2.0/24` (delegated to `Microsoft.DBforPostgreSQL/flexibleServers`) | `snet-atlas-vm-prod-gwc-001` `10.10.1.0/24`; `snet-atlas-psql-prod-gwc-001` `10.10.2.0/24` (delegated) |
+| VNet (no peering between them) | `vnet-atlas-test-gwc-001` `10.1.0.0/16` | `vnet-atlas-prod-gwc-001` `10.0.0.0/16` |
+| Subnets | `snet-atlas-vm` `10.1.0.0/24`; `snet-atlas-psql` `10.1.1.0/24` (delegated to `Microsoft.DBforPostgreSQL/flexibleServers`) | `snet-atlas-vm` `10.0.0.0/24`; `snet-atlas-psql` `10.0.1.0/24` (delegated) |
 | NSG on the VM subnet | `nsg-atlas-vm-test-gwc-001`: 80/443 **only from the owner's IPs** until Phase 9; SSH only from the owner's IP (or none; use Run Command) | `nsg-atlas-vm-prod-gwc-001`: 80/443 from the internet once Phase 9 allows it; SSH as for test |
 | Public IP (Standard, static) | `pip-atlas-vm-test-gwc-001` | `pip-atlas-vm-prod-gwc-001` |
-| VM (Ubuntu 24.04 LTS, Premium SSD P6 OS disk, user-assigned managed identity `id-atlas-<stage>-gwc-001`, [ADR-0005](0005-secrets-management.md)) | `vm-atlas-test-gwc-001`, **Standard_B2als_v2** (2 vCPU, 4 GiB): smallest size that runs the same k3s stack (§2) | `vm-atlas-prod-gwc-001`, **Standard_B2as_v2** (2 vCPU, 8 GiB) |
+| VM (Ubuntu 24.04 LTS, Premium SSD P6 OS disk, user-assigned managed identity `id-atlas-<stage>-gwc-001`, [ADR-0005](0005-secrets-management.md)) | `vm-atlas-test-gwc-001`, **Standard_B2ls_v2** (2 vCPU, 4 GiB): smallest size offered to the subscription that runs the same k3s stack (§2) | `vm-atlas-prod-gwc-001`, **Standard_B2as_v2** (2 vCPU, 8 GiB) |
 | Cluster | k3s, Argo CD, External Secrets Operator, cert-manager; AppProject `atlas-test` and Application `atlas-test` only | the same stack, pinned to the versions proven on test; AppProject `atlas-prod` and Application `atlas-prod` only |
 | PostgreSQL Flexible Server (PostgreSQL 18, private access, not public) | `psql-atlas-test-gwc-001`, **B1ms on the free quota**, 32 GiB, backup retention 7 days, database `atlas_test` | `psql-atlas-prod-gwc-001`, **B2s** (2 vCore, 4 GiB), 32 GiB, PITR **35 days**, database `atlas_prod` |
 | Private DNS zone for PostgreSQL | `atlas-test.private.postgres.database.azure.com`, linked to the test VNet only | `atlas-prod.private.postgres.database.azure.com`, linked to the prod VNet only |
@@ -70,12 +71,15 @@ comes from separate resource groups, networks, identities, vaults and RBAC scope
 
 `gwc` is Germany West Central. Key Vault and storage-account names are global; add a suffix if they are taken.
 
-### 2. Test VM: Standard_B2als_v2, not the free B2ats v2
+### 2. Test VM: Standard_B2ls_v2, not the free B2ats v2
 
 The pattern "free for test" applies everywhere except the VM. On 1 GiB the test stage could only run as Docker
 Compose without Kubernetes, which would test the images but not what prod runs: the Kustomize overlays, Pod Security,
 NetworkPolicies, probes, External Secrets, cert-manager and Argo CD. Promotion would then deploy an untested
-deployment path to prod. B2als_v2 is the smallest burstable size that runs the same stack. It costs 28.32 €/month.
+deployment path to prod. The smallest burstable size that runs the same stack is B2als_v2 (28.32 €/month), but the
+portal did not offer it to this subscription on 2026-12-01. The test VM therefore uses **Standard_B2ls_v2** (Intel,
+2 vCPU, 4 GiB, 31.97 €/month): the same x64 architecture as prod and the same memory, for 3.65 €/month more. A
+resize to B2als_v2 stays possible once it is offered (it needs the Basv2 vCPU quota, runbook §1).
 
 ### 3. Prod database: B2s
 
@@ -106,17 +110,17 @@ Expected monthly cost (EUR, excluding VAT and the domain registration):
 
 | Line item | test, year 1 | test, after month 12 | prod, year 1 | prod, after month 12 |
 |---|---|---|---|---|
-| VM | 28.32 (B2als_v2) | 28.32 | 56.65 (B2as_v2) | 56.65 |
+| VM | 31.97 (B2ls_v2) | 31.97 | 56.65 (B2as_v2) | 56.65 |
 | OS disk P6 | 0.00 (free quota) | 10.08 | 0.00 (second free P6, if created in year 1) | 10.08 |
 | Public IPv4 | 3.29 | 3.29 | 3.29 | 3.29 |
 | PostgreSQL | 0.00 (B1ms, free quota) | 17.00 | 56.13 (B2s) | 56.13 |
 | DNS: public zone + private zone | 0.90 | 0.90 | 0.90 | 0.90 |
 | Key Vault, Log Analytics, Blob, bandwidth, External ID | ≈ 0 | < 0.50 | ≈ 0 | < 0.50 |
-| **Total** | **≈ 33** | **≈ 60** | **≈ 117** | **≈ 127** |
+| **Total** | **≈ 36** | **≈ 64** | **≈ 117** | **≈ 127** |
 
-- **Until Phase 9 only test exists: ≈ 33 €/month in year 1 and ≈ 60 € after it**, which is less than ADR-0010's shared setup
+- **Until Phase 9 only test exists: ≈ 36 €/month in year 1 and ≈ 64 € after it**, which is less than ADR-0010's shared setup
   (≈ 61 / ≈ 88 €), because no 8 GiB VM is needed for test alone.
-- With prod: ≈ 150 €/month in year 1 and ≈ 187 € after it, instead of ≈ 61 / ≈ 88 €. The extra cost buys a prod
+- With prod: ≈ 153 €/month in year 1 and ≈ 191 € after it, instead of ≈ 61 / ≈ 88 €. The extra cost buys a prod
   that test cannot starve or reach: separate node, database server, network, secrets, DNS rights and identity tenant.
 - The accepted risk of ADR-0010 (shared node and PostgreSQL server) is gone. The test ResourceQuota and the prod
   PriorityClass are no longer needed to protect prod.
