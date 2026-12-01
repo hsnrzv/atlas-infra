@@ -77,7 +77,8 @@ Store the values of the `atlas-backend-db` Secret (`SPRING_DATASOURCE_URL`
 `jdbc:postgresql://psql-atlas-test-gwc-001.postgres.database.azure.com:5432/atlas_test?sslmode=require`, username and
 password) in `kv-atlas-test-gwc-001` ([ADR-0005](../adr/0005-secrets-management.md)).
 
-Cluster: run `cluster-bootstrap.md` on `vm-atlas-test-gwc-001`, then apply **only** the test pair:
+Cluster: run [cluster-bootstrap.md](cluster-bootstrap.md) on `vm-atlas-test-gwc-001`. It applies the test AppProject;
+apply the test Application once the database, secrets and TLS exist. Apply **only** the test pair:
 
 ```sh
 kubectl apply -f argocd/projects/atlas-test.yaml -f argocd/applications/atlas-test.yaml

@@ -1,0 +1,119 @@
+# Runbook: bootstrap a stage cluster (k3s, Argo CD, cert-manager, External Secrets Operator)
+
+- Purpose: turn the VM of a stage into a k3s cluster with pinned versions of Argo CD, cert-manager and the External
+  Secrets Operator (ESO), and connect it to Git with that stage's AppProject. The same procedure rebuilds a lost node:
+  the node is stateless ([ADR-0003](../adr/0003-kubernetes-platform.md) §3).
+- Scope: everything on the VM. The Azure resources are [azure-environments.md](azure-environments.md); the
+  ClusterIssuer, SecretStore and ExternalSecrets are roadmap items INF-3.5 and INF-3.6.
+- Script: [`bootstrap/install.sh`](../../bootstrap/install.sh). The pinned versions are at its top.
+- Last rehearsed: never.
+
+## Prerequisites
+
+- The stage's VM from [azure-environments.md](azure-environments.md) step 7 (test) or §3.3 (prod), with its
+  user-assigned managed identity attached.
+- SSH to the VM: your IP is allowed on port 22 by the subnet NSG, and you have the private key
+  (`ssh -i ~/.ssh/atlas-test azureuser@<vm-ip>`).
+- On your machine: `kubectl` (any recent version).
+
+The Kubernetes API (port 6443) is never opened in the NSG. You reach it through an SSH tunnel (§4).
+
+## 1. Prepare the VM
+
+```sh
+ssh -i ~/.ssh/atlas-<stage> azureuser@<vm-ip>
+sudo apt-get update && sudo apt-get -y full-upgrade
+[ -f /var/run/reboot-required ] && sudo reboot
+```
+
+Ubuntu installs security updates automatically (`unattended-upgrades`). Reboots are manual: check
+`/var/run/reboot-required` weekly and reboot; k3s and all workloads start again on their own.
+
+## 2. Run the bootstrap
+
+```sh
+git clone --depth 1 https://github.com/hsnrzv/atlas-infra.git
+cd atlas-infra
+sudo STAGE=<stage> ./bootstrap/install.sh     # STAGE=test or STAGE=prod
+```
+
+The script takes about 5–10 minutes. It:
+1. writes `/etc/rancher/k3s/config.yaml` (node name, kubeconfig readable by root only, encrypted Secrets at rest);
+2. installs the pinned k3s with its bundled Traefik, ServiceLB, metrics-server and NetworkPolicy controller;
+3. puts `HelmChart` manifests for cert-manager and ESO into `/var/lib/rancher/k3s/server/manifests/`, where the k3s
+   helm-controller installs them;
+4. installs Argo CD from its pinned `install.yaml` and scales the unused Dex, notifications and ApplicationSet
+   controllers to 0;
+5. waits for every rollout and applies **only** `argocd/projects/atlas-<stage>.yaml`.
+
+Re-running it is safe; it converges to the pinned versions.
+
+## 3. Verify on the VM
+
+```sh
+sudo kubectl get nodes -o wide                    # one node, Ready, the pinned version
+sudo kubectl get pods -A                          # all Running or Completed
+sudo kubectl -n kube-system get helmcharts        # traefik, cert-manager, external-secrets
+sudo kubectl -n argocd get appprojects            # default and atlas-<stage>
+sudo kubectl top node && free -m                  # note memory use; record it in the log below
+```
+
+## 4. Access from your machine
+
+```sh
+ssh -i ~/.ssh/atlas-<stage> azureuser@<vm-ip> sudo cat /etc/rancher/k3s/k3s.yaml > ~/.kube/atlas-<stage>.yaml
+chmod 600 ~/.kube/atlas-<stage>.yaml
+ssh -i ~/.ssh/atlas-<stage> -N -L 6443:127.0.0.1:6443 azureuser@<vm-ip> &     # tunnel; the kubeconfig uses 127.0.0.1
+export KUBECONFIG=~/.kube/atlas-<stage>.yaml
+kubectl get nodes
+```
+
+The kubeconfig is a cluster-admin credential: keep it out of Git (`.gitignore` excludes kubeconfigs) and do not
+share it. Use one tunnel at a time, because test and prod both listen on local port 6443.
+
+Argo CD UI:
+
+```sh
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+kubectl -n argocd port-forward svc/argocd-server 8080:443
+```
+
+Open `https://localhost:8080` and accept the self-signed certificate. Log in as `admin`, change the password
+(User Info → Update password), store it in your password manager, then delete the initial secret:
+`kubectl -n argocd delete secret argocd-initial-admin-secret`.
+
+## 5. Connect the stage (after the database, secrets and TLS exist)
+
+The backend needs the Secret `atlas-backend-db` (INF-3.4, INF-3.5) and the Ingress needs `atlas-tls` (INF-3.6).
+Then apply the Application:
+
+```sh
+kubectl apply -f argocd/applications/atlas-<stage>.yaml
+kubectl -n argocd get application atlas-<stage>    # Synced, Healthy
+```
+
+## Upgrades
+
+1. Change the pins at the top of `bootstrap/install.sh` in a PR; read the release notes of each component.
+2. After the merge, run §2 again on **test** and verify §3.
+3. Run it on prod with the same commit (ADR-0011 §4).
+
+k3s supports upgrading one minor version at a time; go through each minor in turn.
+
+## Rebuild a lost node
+
+1. Delete and recreate the VM with the same settings ([azure-environments.md](azure-environments.md) step 7). The
+   public IP, identity, database and Key Vault survive, because they are separate resources.
+2. Run §1–§5. Argo CD syncs the stage from Git; ESO reads the secrets again; cert-manager issues a new certificate.
+   Let's Encrypt allows 5 duplicate certificates per week, so avoid repeated rebuilds in one week.
+3. Record the time it took in the log below (target ≤ 2 hours, [PLAN](../plan/PLAN-INFRASTRUCTURE-CICD.md)).
+
+## Abort or remove
+
+`sudo /usr/local/bin/k3s-uninstall.sh` removes k3s and everything in the cluster. Then run §2 again.
+
+## Log
+
+| Date | Stage | Action | Duration | Memory used after bootstrap | Notes |
+|---|---|---|---|---|---|
+| | | | | | |

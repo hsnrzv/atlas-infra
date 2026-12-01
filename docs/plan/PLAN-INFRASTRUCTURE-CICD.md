@@ -141,7 +141,7 @@ flowchart LR
 |---|---|---|---|
 | Azure account | free account, upgraded to pay-as-you-go within 30 days; budget first | Accepted; not created (Phase 3) | [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
 | Kubernetes cluster | k3s, one Azure VM per stage: test Standard_B2ls_v2, prod Standard_B2as_v2 | Accepted; not created | [ADR-0003](../adr/0003-kubernetes-platform.md), [ADR-0011](../adr/0011-separate-test-and-prod-environments.md) |
-| Argo CD | upstream Argo CD (latest release v3.6.1 on 2026-11-04), version pinned at bootstrap | AppProject and Applications written, not applied | [ADR-0002](../adr/0002-gitops-argocd-kustomize-separate-infra-repo.md) (Accepted) |
+| Argo CD | upstream Argo CD v3.6.3, pinned in `bootstrap/install.sh` | AppProject and Applications written; bootstrap script and runbook written, not yet run | [ADR-0002](../adr/0002-gitops-argocd-kustomize-separate-infra-repo.md) (Accepted) |
 | Ingress controller + TLS | Traefik bundled with k3s; cert-manager (v1.21.3) with ACME DNS-01 | Ingress manifests written; controller and issuer Proposed | [§ TLS and ingress](#tls-and-ingress) |
 | Frontend serving | nginx-unprivileged container behind the same Ingress | manifests written | [ADR-0006](../adr/0006-frontend-hosting.md) |
 | Backend | Spring Boot container | manifests written | — |
