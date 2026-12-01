@@ -6,7 +6,7 @@
 - Scope: everything on the VM. The Azure resources are [azure-environments.md](azure-environments.md); the
   ClusterIssuer, SecretStore and ExternalSecrets are roadmap items INF-3.5 and INF-3.6.
 - Script: [`bootstrap/install.sh`](../../bootstrap/install.sh). The pinned versions are at its top.
-- Last rehearsed: 2026-12-02 on test (§1–§2; first run, see the log). Prod: never.
+- Last rehearsed: 2026-12-02 on test (§1–§3; first run, see the log). Prod: never.
 
 ## Prerequisites
 
@@ -116,4 +116,4 @@ k3s supports upgrading one minor version at a time; go through each minor in tur
 
 | Date | Stage | Action | Duration | Memory used after bootstrap | Notes |
 |---|---|---|---|---|---|
-| 2026-12-02 | test | first bootstrap on `vm-atlas-test-gwc-001` (B2ls_v2, Ubuntu 24.04.5, kernel 7.0.0-1020-azure) | ≈ 3 min | to be recorded (§3) | all rollouts succeeded at the first run; AppProject `atlas-test` created; node Ready on k3s v1.37.2+k3s1 |
+| 2026-12-02 | test | first bootstrap on `vm-atlas-test-gwc-001` (B2ls_v2, Ubuntu 24.04.5, kernel 7.0.0-1020-azure) | ≈ 3 min | 1972 MiB of 3855 MiB (1882 MiB available), CPU 3 % idle | all pods Running or Completed at the first run; AppProject `atlas-test` created; node Ready on k3s v1.37.2+k3s1. The app's limits (backend 1 GiB, frontend 64 MiB) fit; a backend rollout with `maxSurge: 1` briefly runs two backends, so watch for OOM kills on the first syncs |
