@@ -14,13 +14,12 @@ spec:
   # the proposed default). Set it in the overlays once the platform decision (ADR-0003) is accepted.
   tls:
     - hosts:
-        - atlas.example.com
-      # Placeholder name; the Secret is created by cert-manager or the secret store, never committed.
+        - myatlas.dev
+      # The Secret is created by cert-manager, never committed.
       secretName: atlas-tls
   rules:
-    # Placeholder host (RFC 2606 documentation domain). Each overlay patches its own host; the real
-    # domain is an open decision.
-    - host: atlas.example.com
+    # Each overlay patches its own host: test.myatlas.dev (test) and myatlas.dev (prod).
+    - host: myatlas.dev
       http:
         paths:
           - path: /api

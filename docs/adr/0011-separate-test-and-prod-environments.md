@@ -63,7 +63,7 @@ comes from separate resource groups, networks, identities, vaults and RBAC scope
 | PostgreSQL Flexible Server (PostgreSQL 18, private access, not public) | `psql-atlas-test-gwc-001`, **B1ms on the free quota**, 32 GiB, backup retention 7 days, database `atlas_test` | `psql-atlas-prod-gwc-001`, **B2s** (2 vCore, 4 GiB), 32 GiB, PITR **35 days**, database `atlas_prod` |
 | Private DNS zone for PostgreSQL | `atlas-test.private.postgres.database.azure.com`, linked to the test VNet only | `atlas-prod.private.postgres.database.azure.com`, linked to the prod VNet only |
 | Key Vault (RBAC mode) | `kv-atlas-test-gwc-001`; only the test VM identity has *Key Vault Secrets User* | `kv-atlas-prod-gwc-001`, purge protection on; only the prod VM identity reads it |
-| Public DNS | child zone `test.<domain>`, delegated from the prod zone by NS records; cert-manager on test has *DNS Zone Contributor* on this zone only | zone `<domain>`; cert-manager on prod has *DNS Zone Contributor* on it |
+| Public DNS | child zone `test.myatlas.dev`, delegated from the prod zone by NS records; cert-manager on test has *DNS Zone Contributor* on this zone only | zone `myatlas.dev`; cert-manager on prod has *DNS Zone Contributor* on it |
 | Sign-in (Phase 9) | Entra External ID tenant for test | its own Entra External ID tenant for prod |
 | Logs | Log Analytics `log-atlas-test-gwc-001`, daily cap 0.1 GB | `log-atlas-prod-gwc-001`, daily cap 0.15 GB (the 5 GB/month free amount is shared by the billing account) |
 | Backups beyond PITR | none: test holds no real data and is rebuilt from Git | storage account `statlasprodgwc001` (Cool tier), weekly `pg_dump` (Phase 9) |
@@ -102,7 +102,7 @@ the fallback if cost matters more than headroom.
 
 - Create `rg-atlas-test` and its resources now (Phase 3/4).
 - Create `rg-atlas` (prod) only when Phase 9 starts, because prod is not synced before. Exception: the prod public DNS
-  zone `<domain>`, needed to delegate `test.<domain>`. It costs 0.45 €/month.
+  zone `myatlas.dev`, needed to delegate `test.myatlas.dev`. It costs 0.45 €/month.
 
 ## Consequences
 

@@ -8,13 +8,15 @@
 - Last rehearsed: never. Progress of the first run: on 2026-12-01 both resource groups, VNets, NSGs and public IPs
   exist (test and prod). The prod network was created before Phase 9; only its public IP costs money (3.29 €/month).
   The subscription was upgraded to pay-as-you-go, the B-series vCPU quotas were raised (§1), and the test VM was
-  created as Standard_B2ls_v2 because B2als_v2 was not offered.
+  created as Standard_B2ls_v2 because B2als_v2 was not offered. The Key Vault exists (§2 step 9). The domain
+  `myatlas.dev` was bought at IONOS; the DNS zones (§3.1, §3.2) are being created.
 - Subnet names are the same in both VNets (`snet-atlas-vm`, `snet-atlas-psql`); the VNet name carries the stage.
 
 ## Prerequisites
 
 - A Microsoft account for the Azure free account, plus a payment card for verification.
-- The domain, bought at a registrar where you can change the name servers. In this runbook it is `<domain>`.
+- The domain `myatlas.dev`, bought at IONOS. Prod serves `myatlas.dev`, test serves `test.myatlas.dev`.
+  The registrar must let you set your own name servers.
 - Your public IPv4 address, written below as `<owner-ip>`. Check it with `curl -4 ifconfig.me`. Add a second address
   if you work from two places.
 - Azure CLI 2.60 or later (`az login`). Every step also works in the portal; the settings are what matters.
@@ -65,7 +67,7 @@ global; if one is taken, change the suffix and use the new name everywhere.
 | 7 | VM `vm-atlas-test-gwc-001` | **Standard_B2ls_v2** (B2als_v2 was not offered to the subscription, ADR-0011 §2); Ubuntu Server 24.04 LTS x64 Gen2; Trusted launch with secure boot and vTPM; SSH key authentication (Ed25519); public inbound ports "None"; OS disk **Premium SSD P6 (64 GiB)**, the free disk quota; NIC in `snet-atlas-vm` with `pip-atlas-vm-test-gwc-001`; NIC NSG "None" (the subnet NSG applies); identity `id-atlas-test-gwc-001`; boot diagnostics with a managed storage account; auto-shutdown off |
 | 8 | PostgreSQL Flexible Server `psql-atlas-test-gwc-001` | PostgreSQL 18; **Burstable B1ms** (the free quota); storage 32 GiB, auto-grow **off**; high availability off; backup retention 7 days, locally redundant; networking **private access (VNet integration)** in `snet-atlas-psql`; private DNS zone `atlas-test.private.postgres.database.azure.com`, linked to the test VNet only; admin login `atlasadmin` with a generated password, stored in the Key Vault (step 9) |
 | 9 | Key Vault `kv-atlas-test-gwc-001` | Standard; **Azure RBAC** permission model; soft delete 7 days; purge protection off (test can be torn down); public access only from `<owner-ip>`, or disabled once ESO works; roles: you get *Key Vault Secrets Officer*, `id-atlas-test-gwc-001` gets *Key Vault Secrets User* |
-| 10 | Public DNS: child zone `test.<domain>` | create it in `rg-atlas-test`; `A` record `@` → the IP of `pip-atlas-vm-test-gwc-001`; give `id-atlas-test-gwc-001` the role *DNS Zone Contributor* on **this zone only**, for cert-manager DNS-01; the delegation is step 3.2 |
+| 10 | Public DNS: child zone `test.myatlas.dev` | create the parent zone first (§3.1); create this zone in `rg-atlas-test` and tick "This zone is a child of an existing zone already hosted in Azure DNS" (parent `myatlas.dev`), which writes the delegation (§3.2); `A` record `@` → `4.182.189.91` (`pip-atlas-vm-test-gwc-001`), TTL 1 hour; give `id-atlas-test-gwc-001` the role *DNS Zone Contributor* on **this zone only**, for cert-manager DNS-01 |
 | 11 | Log Analytics `log-atlas-test-gwc-001` (optional) | daily cap 0.1 GB, retention 30 days |
 | 12 | Lock (optional) | `CanNotDelete` on `rg-atlas-test`; without it, a teardown is a single `az group delete` |
 
@@ -107,17 +109,34 @@ kubectl apply -f argocd/projects/atlas-test.yaml -f argocd/applications/atlas-te
 
 ### 3.1 Now: DNS only
 
-Create `rg-atlas` (tags `project=atlas`, `stage=prod`, `owner=<you>`) and only the **public DNS zone `<domain>`** in
-it. At the registrar, set the domain's name servers to the four Azure name servers of the zone.
+Create `rg-atlas` (tags `project=atlas`, `stage=prod`, `owner=<you>`) and only the **public DNS zone `myatlas.dev`** in
+it (DNS zones → Create; the zone has no region). Add these record sets:
+
+| Name | Type | TTL | Value |
+|---|---|---|---|
+| `@` | A | 1 hour | `98.67.249.75` (`pip-atlas-vm-prod-gwc-001`) |
+| `@` | CAA | 1 hour | `0 issue "letsencrypt.org"` (only Let's Encrypt may issue certificates for the domain) |
+
+Before you switch the name servers, copy every other record that the registrar shows today (MX, TXT, CNAME), or
+mail and verifications stop working. Do not copy `www`: the certificate covers only `myatlas.dev`, and `.dev` is on
+the HSTS preload list, so browsers would show a certificate error. A `www` redirect is a Phase 9 item.
+
+At the registrar (IONOS: Domains & SSL → `myatlas.dev` → Nameserver → use your own name servers), replace the name
+servers with the four from the zone's Overview page (`ns1-xx.azure-dns.com`, `.net`, `.org`, `.info`; without the
+trailing dot). The records at IONOS are no longer used after that. The change takes minutes to a few hours.
 
 ### 3.2 Now: delegate the test zone
 
-In the zone `<domain>`, create an `NS` record set `test` that contains the four name servers of the zone
-`test.<domain>`. Then check the delegation:
+Create the zone `test.myatlas.dev` with the child-zone option (§2 step 10); Azure then writes the `NS` record set
+`test` in `myatlas.dev`. Without the option, create that record set by hand with the four name servers of
+`test.myatlas.dev`. Then check the delegation:
 
 ```sh
-dig +short NS test.<domain>    # the child zone's name servers
-dig +short test.<domain>       # the test public IP
+dig +short NS myatlas.dev           # the four Azure name servers of the parent zone
+dig +short NS test.myatlas.dev      # the child zone's name servers (different from the parent's)
+dig +short myatlas.dev              # 98.67.249.75
+dig +short test.myatlas.dev         # 4.182.189.91
+dig +short CAA myatlas.dev          # 0 issue "letsencrypt.org"
 ```
 
 ### 3.3 Phase 9: everything else
@@ -131,8 +150,8 @@ differs from the test steps; everything else is the same with `prod` in the name
 | 2 | Budget `bud-atlas-prod` | 140 €/month (155 € after month 12) |
 | 3 | VNet `vnet-atlas-prod-gwc-001` | `10.0.0.0/16`; subnets `snet-atlas-vm` `10.0.0.0/24` and `snet-atlas-psql` `10.0.1.0/24` (delegated); **no peering with test** |
 | 4 | NSG `nsg-atlas-vm-prod-gwc-001` | TCP 80 and 443 from `Internet` **only after the Phase 9 exit criteria are met** (until then from `<owner-ip>/32`); SSH as for test |
-| 5 | Public IP `pip-atlas-vm-prod-gwc-001` | Standard, static; `A` record `@` in `<domain>` |
-| 6 | Managed identity `id-atlas-prod-gwc-001` | user-assigned; *Key Vault Secrets User* on the prod vault and *DNS Zone Contributor* on `<domain>` only |
+| 5 | Public IP `pip-atlas-vm-prod-gwc-001` | Standard, static; `A` record `@` in `myatlas.dev` (§3.1) |
+| 6 | Managed identity `id-atlas-prod-gwc-001` | user-assigned; *Key Vault Secrets User* on the prod vault and *DNS Zone Contributor* on `myatlas.dev` only |
 | 7 | VM `vm-atlas-prod-gwc-001` | **Standard_B2as_v2** (2 vCPU, 8 GiB); Premium SSD P6; otherwise as for test |
 | 8 | PostgreSQL `psql-atlas-prod-gwc-001` | **Burstable B2s** (2 vCore, 4 GiB); 32 GiB, auto-grow on; backup retention **35 days**; private DNS zone `atlas-prod.private.postgres.database.azure.com`, linked to the prod VNet only; database and login `atlas_prod` |
 | 9 | Key Vault `kv-atlas-prod-gwc-001` | **purge protection on**; soft delete 90 days |
@@ -149,7 +168,7 @@ kubectl apply -f argocd/projects/atlas-prod.yaml -f argocd/applications/atlas-pr
 ## 4. Verification
 
 - `az resource list -g rg-atlas-test -o table` lists only test resources, and the same holds for `rg-atlas`.
-- From your machine: `https://test.<domain>` answers; from another network it times out (NSG).
+- From your machine: `https://test.myatlas.dev` answers; from another network it times out (NSG).
 - From the test VM, the prod PostgreSQL host does not resolve and is not reachable. Run the same check in reverse.
 - `id-atlas-test-gwc-001` cannot read `kv-atlas-prod-gwc-001`:
   `az role assignment list --assignee <test-identity-principal-id> --all -o table`.
@@ -159,7 +178,7 @@ kubectl apply -f argocd/projects/atlas-prod.yaml -f argocd/applications/atlas-pr
 ## 5. Rollback and teardown
 
 - Test: `az group delete --name rg-atlas-test` (remove the lock first). Afterwards, purge the soft-deleted vault
-  (`az keyvault purge --name kv-atlas-test-gwc-001`) and delete the `test` NS record in `<domain>`.
+  (`az keyvault purge --name kv-atlas-test-gwc-001`) and delete the `test` NS record in `myatlas.dev`.
 - Pause test: deallocate the VM (`az vm deallocate`) and stop the server (`az postgres flexible-server stop`; it starts
   again automatically after seven days).
 - Prod is never torn down with a single command: the lock blocks it, and its data needs a final dump first.

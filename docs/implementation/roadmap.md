@@ -70,7 +70,7 @@ fixed: the budget comes first.
 | ID | Item | Depends on | Status |
 |---|---|---|---|
 | INF-3.1 | Azure free account (pay-as-you-go within 30 days), subscription budget + `rg-atlas-test` budget 40 EUR with 50/80/100 % and anomaly alerts, `rg-atlas-test` with tags | owner approval | open |
-| INF-3.2 | Public DNS zone `<domain>` in `rg-atlas`, child zone `test.<domain>` in `rg-atlas-test` (NS delegation); Private DNS zone for the test PostgreSQL server | INF-3.1, domain | open |
+| INF-3.2 | Public DNS zone `myatlas.dev` in `rg-atlas`, child zone `test.myatlas.dev` in `rg-atlas-test` (NS delegation); Private DNS zone for the test PostgreSQL server | INF-3.1, domain | in progress: domain `myatlas.dev` bought at IONOS; public zones being created; private zone waits for PostgreSQL |
 | INF-3.3 | Test network (VNet, NSG allow-list, public IP) and `vm-atlas-test-gwc-001` (B2ls_v2); cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager) | INF-3.1 | in progress: network and VM created 2026-12-01; `bootstrap/install.sh` and `cluster-bootstrap.md` written, not yet run |
 | INF-3.4 | `psql-atlas-test-gwc-001` (B1ms, free quota; database `atlas_test` + login; private access) | INF-3.2 | open |
 | INF-3.5 | Key Vault `kv-atlas-test-gwc-001` + `atlas-test-secrets` (SecretStore, ExternalSecrets); AppProject whitelist update | INF-3.3, ADR-0005 | open |
@@ -157,7 +157,7 @@ identity provider Microsoft Entra External ID (2026-11-12).
 | GHCR package visibility | Private until repository visibility is decided; pull Secret via ESO | Gate 2 |
 | ADR-0005 secrets | Key Vault + ESO; VM managed identity as fallback to workload identity | Phase 3 |
 | ADR-0006 frontend hosting | nginx container behind the same Ingress | Phase 3 |
-| Region and domain | Germany West Central; owner-chosen domain with Azure DNS + DNS-01 | Phase 3 |
+| Region and domain | Germany West Central; `myatlas.dev` (IONOS) with Azure DNS + DNS-01 | Phase 3 |
 | Test access before Phase 9 (backend R-2) | Ingress IP allow-list plus a test-only Entra app registration for e2e | Phase 4 |
 | ADR-0008 migration execution | Start-up Flyway until Phase 9; PreSync Job with a DDL role after | Phase 9 |
 
