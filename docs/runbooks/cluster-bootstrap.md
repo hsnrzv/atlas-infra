@@ -6,7 +6,7 @@
 - Scope: everything on the VM. The Azure resources are [azure-environments.md](azure-environments.md); the
   ClusterIssuer, SecretStore and ExternalSecrets are roadmap items INF-3.5 and INF-3.6.
 - Script: [`bootstrap/install.sh`](../../bootstrap/install.sh). The pinned versions are at its top.
-- Last rehearsed: never.
+- Last rehearsed: 2026-12-02 on test (§1–§2; first run, see the log). Prod: never.
 
 ## Prerequisites
 
@@ -37,7 +37,7 @@ cd atlas-infra
 sudo STAGE=<stage> ./bootstrap/install.sh     # STAGE=test or STAGE=prod
 ```
 
-The script takes about 5–10 minutes. It:
+The script takes about 3–10 minutes (3 on the first test run). It:
 1. writes `/etc/rancher/k3s/config.yaml` (node name, kubeconfig readable by root only, encrypted Secrets at rest);
 2. installs the pinned k3s with its bundled Traefik, ServiceLB, metrics-server and NetworkPolicy controller;
 3. puts `HelmChart` manifests for cert-manager and ESO into `/var/lib/rancher/k3s/server/manifests/`, where the k3s
@@ -116,4 +116,4 @@ k3s supports upgrading one minor version at a time; go through each minor in tur
 
 | Date | Stage | Action | Duration | Memory used after bootstrap | Notes |
 |---|---|---|---|---|---|
-| | | | | | |
+| 2026-12-02 | test | first bootstrap on `vm-atlas-test-gwc-001` (B2ls_v2, Ubuntu 24.04.5, kernel 7.0.0-1020-azure) | ≈ 3 min | to be recorded (§3) | all rollouts succeeded at the first run; AppProject `atlas-test` created; node Ready on k3s v1.37.2+k3s1 |
