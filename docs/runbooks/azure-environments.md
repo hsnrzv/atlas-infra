@@ -46,6 +46,11 @@ global; if one is taken, change the suffix and use the new name everywhere.
    with `QuotaExceeded`. In **Quotas → Compute**, region Germany West Central, request *Standard Basv2 Family vCPUs*
    = 4 (test B2als_v2 + prod B2as_v2), *Standard Bsv2 Family vCPUs* = 2 (test B2ls_v2) and, if lower,
    *Total Regional vCPUs* = 4. Small requests are usually approved within minutes.
+6. PostgreSQL region access: if the create form says "Subscription … is not allowed to provision in 'Germany West
+   Central'", open **Help + support → Create a support request**, issue type *Service and subscription limits
+   (quotas)*, quota type *Azure Database for PostgreSQL Flexible Server*, and request **region access** for Germany
+   West Central (Burstable, 2 vCores). The Basic support plan covers quota requests; approval can take up to a few
+   business days. Do not pick another region: VNet integration needs the server in the VNet's region.
 
 ## 2. Test environment (`rg-atlas-test`, now)
 
@@ -65,19 +70,34 @@ global; if one is taken, change the suffix and use the new name everywhere.
 | 12 | Lock (optional) | `CanNotDelete` on `rg-atlas-test`; without it, a teardown is a single `az group delete` |
 
 After step 8, create the database and the application login from the VM. The server is reachable only inside the
-VNet. Use `az vm run-command invoke` or SSH, and install `postgresql-client`:
+VNet. Use `az vm run-command invoke` or SSH, and install a client that matches the server version (Ubuntu 24.04
+ships only version 16):
+
+```sh
+sudo apt-get install -y postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+sudo apt-get install -y postgresql-client-18
+psql "host=psql-atlas-test-gwc-001.postgres.database.azure.com port=5432 dbname=postgres user=atlasadmin sslmode=require"
+```
+
+The admin login is not a superuser: it may set another role as a database owner only after granting that role to
+itself.
 
 ```sql
 CREATE ROLE atlas_test LOGIN PASSWORD '<generated>' CONNECTION LIMIT 20;
+GRANT atlas_test TO atlasadmin;
 CREATE DATABASE atlas_test OWNER atlas_test;
 REVOKE ALL ON DATABASE atlas_test FROM PUBLIC;
 ```
 
 Store the values of the `atlas-backend-db` Secret (`SPRING_DATASOURCE_URL`
 `jdbc:postgresql://psql-atlas-test-gwc-001.postgres.database.azure.com:5432/atlas_test?sslmode=require`, username and
-password) in `kv-atlas-test-gwc-001` ([ADR-0005](../adr/0005-secrets-management.md)).
+password) in `kv-atlas-test-gwc-001` ([ADR-0005](../adr/0005-secrets-management.md)) as the secrets
+`atlas-backend-db-url`, `atlas-backend-db-username` and `atlas-backend-db-password`. The server admin password is
+`psql-admin-password`; nothing in the cluster reads it.
 
-Cluster: run `cluster-bootstrap.md` on `vm-atlas-test-gwc-001`, then apply **only** the test pair:
+Cluster: run [cluster-bootstrap.md](cluster-bootstrap.md) on `vm-atlas-test-gwc-001`. It applies the test AppProject;
+apply the test Application once the database, secrets and TLS exist. Apply **only** the test pair:
 
 ```sh
 kubectl apply -f argocd/projects/atlas-test.yaml -f argocd/applications/atlas-test.yaml
