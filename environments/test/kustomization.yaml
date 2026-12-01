@@ -38,8 +38,8 @@ patches:
 # Never use `latest` (enforced by scripts/validate.sh).
 images:
   - name: ghcr.io/hsnrzv/atlas-backend
-    newTag: main-d0daf8158a0b
-    digest: sha256:e24b337e61dd22eb42a5759a38ba1b5821668d5ec3696fa5b1a43199c6b43e08
+    newTag: main-e1ccb9e7eecf
+    digest: sha256:eaa4fd7927f7c9a960a4cc29b3e8144060947ba177b51a74c7db4a4025360f6e
   - name: ghcr.io/hsnrzv/atlas-frontend
     newTag: main-4e3fcd331a3c
     digest: sha256:00b582f4dced8b4757c5c94375b720e545281c415bafbd3cf568b790b4ce4532
