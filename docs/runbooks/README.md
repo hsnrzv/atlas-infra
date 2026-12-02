@@ -7,7 +7,7 @@ before it is relied on: Phase 9 requires a tested restore procedure and document
 |---|---|---|---|
 | [local-development.md](local-development.md) | available | 1 | local stage: full-stack run with `local/stack.sh` and demo data, port conflicts, database reset, troubleshooting |
 | [azure-environments.md](azure-environments.md) | available | 3 (test), 9 (prod) | Azure resources per stage ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)): subscription and budgets, `rg-atlas-test` and `rg-atlas`, VNet, NSG, public IP, VM, PostgreSQL, Key Vault, DNS delegation; isolation checks and teardown |
-| [cluster-bootstrap.md](cluster-bootstrap.md) | available, not rehearsed | 3 | on a VM created by `azure-environments.md`: install pinned k3s, Argo CD, External Secrets Operator and cert-manager; apply that stage's AppProject and Application; rebuild a lost node (the node is stateless). Rehearsed before prod. |
+| [cluster-bootstrap.md](cluster-bootstrap.md) | rehearsed on test 2026-12-02 | 3 | on a VM created by `azure-environments.md`: install pinned k3s, Argo CD, External Secrets Operator and cert-manager; apply that stage's AppProject and Application; rebuild a lost node (the node is stateless). Rehearsed before prod. |
 | `rollback.md` | TODO | 4 | revert a promotion PR and manually sync; when to roll forward instead; checking schema compatibility; drill in test |
 | `promotion.md` | TODO | 4 | promote a tag and digest test → prod, manual sync, post-sync smoke test |
 | `backup-restore.md` | TODO | 9 | PostgreSQL point-in-time restore into a disposable server, logical dump restore from Blob, timing the RTO, quarterly drill log |

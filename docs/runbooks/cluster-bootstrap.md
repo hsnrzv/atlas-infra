@@ -6,7 +6,7 @@
 - Scope: everything on the VM. The Azure resources are [azure-environments.md](azure-environments.md); the
   ClusterIssuer, SecretStore and ExternalSecrets are roadmap items INF-3.5 and INF-3.6.
 - Script: [`bootstrap/install.sh`](../../bootstrap/install.sh). The pinned versions are at its top.
-- Last rehearsed: never.
+- Last rehearsed: 2026-12-02 on test (§1–§3; first run, see the log). Prod: never.
 
 ## Prerequisites
 
@@ -37,7 +37,7 @@ cd atlas-infra
 sudo STAGE=<stage> ./bootstrap/install.sh     # STAGE=test or STAGE=prod
 ```
 
-The script takes about 5–10 minutes. It:
+The script takes about 3–10 minutes (3 on the first test run). It:
 1. writes `/etc/rancher/k3s/config.yaml` (node name, kubeconfig readable by root only, encrypted Secrets at rest);
 2. installs the pinned k3s with its bundled Traefik, ServiceLB, metrics-server and NetworkPolicy controller;
 3. puts `HelmChart` manifests for cert-manager and ESO into `/var/lib/rancher/k3s/server/manifests/`, where the k3s
@@ -63,10 +63,14 @@ sudo kubectl top node && free -m                  # note memory use; record it i
 ```sh
 ssh -i ~/.ssh/atlas-<stage> azureuser@<vm-ip> sudo cat /etc/rancher/k3s/k3s.yaml > ~/.kube/atlas-<stage>.yaml
 chmod 600 ~/.kube/atlas-<stage>.yaml
-ssh -i ~/.ssh/atlas-<stage> -N -L 6443:127.0.0.1:6443 azureuser@<vm-ip> &     # tunnel; the kubeconfig uses 127.0.0.1
+ssh -i ~/.ssh/atlas-<stage> -f -N -o ExitOnForwardFailure=yes -L 6443:127.0.0.1:6443 azureuser@<vm-ip>   # tunnel
 export KUBECONFIG=~/.kube/atlas-<stage>.yaml
 kubectl get nodes
 ```
+
+`-f` puts the tunnel in the background only once the forward works (with `&`, `kubectl` can start too early and get
+"connection refused"). The kubeconfig points to `127.0.0.1:6443`. Close the tunnel with
+`kill $(lsof -ti tcp:6443 -sTCP:LISTEN)`.
 
 The kubeconfig is a cluster-admin credential: keep it out of Git (`.gitignore` excludes kubeconfigs) and do not
 share it. Use one tunnel at a time, because test and prod both listen on local port 6443.
@@ -116,4 +120,4 @@ k3s supports upgrading one minor version at a time; go through each minor in tur
 
 | Date | Stage | Action | Duration | Memory used after bootstrap | Notes |
 |---|---|---|---|---|---|
-| | | | | | |
+| 2026-12-02 | test | first bootstrap on `vm-atlas-test-gwc-001` (B2ls_v2, Ubuntu 24.04.5, kernel 7.0.0-1020-azure) | ≈ 3 min | 1972 MiB of 3855 MiB (1882 MiB available), CPU 3 % idle | all pods Running or Completed at the first run; AppProject `atlas-test` created; node Ready on k3s v1.37.2+k3s1. The app's limits (backend 1 GiB, frontend 64 MiB) fit; a backend rollout with `maxSurge: 1` briefly runs two backends, so watch for OOM kills on the first syncs |
