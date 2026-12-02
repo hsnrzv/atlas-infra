@@ -216,15 +216,18 @@ placeholder.
   point to the Azure DNS zone `myatlas.dev`, and `test.myatlas.dev` is a delegated child zone. Each zone costs
   ≈ 0.45 €/month ([ADR-0009](../adr/0009-azure-services-and-free-tier.md)). `.dev` is on the HSTS preload list, so
   browsers use HTTPS only.
-- **Controller:** Traefik bundled with k3s (proposed). `ingressClassName` stays unset, so the cluster default class is
-  used, until ADR-0003 is accepted.
-- **Certificates (Proposed):** cert-manager with Let's Encrypt.
+- **Controller:** Traefik bundled with k3s ([ADR-0003](../adr/0003-kubernetes-platform.md)); the Ingress sets
+  `ingressClassName: traefik`.
+- **Certificates:** cert-manager with Let's Encrypt (test: written 2026-12-02, INF-3.6).
   - Test is restricted to allow-listed IPs until Phase 9, and HTTP-01 challenges need inbound port 80
     from the internet. Therefore the recommended solver is **DNS-01 with Azure DNS**, authenticated by managed or
     workload identity. The test identity has *DNS Zone Contributor* only on the child zone `test.myatlas.dev`, the prod
     identity only on `myatlas.dev` ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)).
+  - Test uses a namespaced `Issuer` `letsencrypt` (`environments/test/issuer.yaml`), so the AppProject needs no
+    cluster-scoped kind. cert-manager authenticates as the VM's user-assigned identity through IMDS.
+  - The zones must not be under a `CanNotDelete` lock: a `CanNotDelete` lock is inherited by the record sets of a DNS zone in its scope and stops cert-manager from deleting its `_acme-challenge` TXT records (found 2026-12-02).
   - HTTP-01 is acceptable for prod once it is public.
-  - An overlay adds `cert-manager.io/cluster-issuer: <issuer>` to the Ingress; the Secret `atlas-tls` is then
+  - An overlay adds `cert-manager.io/issuer: <issuer>` to the Ingress; the Secret `atlas-tls` is then
     issued and renewed automatically.
   - Fallback without cert-manager: import a certificate as `atlas-tls` manually. Not recommended, because renewal
     becomes manual.
@@ -333,8 +336,8 @@ PR → CI (app repo) → merge to main → image main-<sha> published → bot PR
 - Contracted Secrets:
   - `atlas-backend-db` (`SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`);
   - `atlas-tls`;
-  - later `atlas-backend-db-migrator` (Phase 9), OIDC client settings (Phase 9), and `ghcr-pull` if packages stay
-    private.
+  - later `atlas-backend-db-migrator` (Phase 9) and OIDC client settings (Phase 9). No `ghcr-pull`: the packages
+    are public.
 - Nothing secret is committed. `validate.sh` fails on any rendered `Secret`, and `.gitignore` excludes `.env`,
   decrypted files and kubeconfigs. GitHub Actions secrets are only:
   - the GitHub App credentials for the bump PRs, in the application repositories;
@@ -603,7 +606,7 @@ Later phases:
 | — | Account / subscription type | **Decided 2026-11-12:** free account at the start of Phase 3, upgraded to pay-as-you-go within 30 days; budget first. Free quotas save ≈ 27 €/month in year 1. | Free-account services expire after 12 months; budget raised before month 13 | [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
 | — | Image publishing and promotion | GHCR, `main-<sha>` + `X.Y.Z` tags on the same digest, bot PR for test, reviewed PR + manual sync for prod | One extra cross-repo credential (GitHub App) | [ADR-0007](../adr/0007-image-publishing-and-promotion.md) |
 | — | Migration execution | Startup Flyway until Phase 9; PreSync Job with a separate DDL role for test/prod from Phase 9 | Simplicity now vs least privilege and clean failure later; needs a backend migrate-only mode | [ADR-0008](../adr/0008-database-migration-execution.md) |
-| — | GHCR package visibility | Private until the owner decides repository visibility; pull Secret via ESO | Private needs `ghcr-pull`; public needs none | [ADR-0007](../adr/0007-image-publishing-and-promotion.md) |
+| — | GHCR package visibility | Public (checked 2026-12-02: anonymous pulls of both images succeed); no pull Secret | Private would need `ghcr-pull` via ESO | [ADR-0007](../adr/0007-image-publishing-and-promotion.md) |
 | — | Domain and TLS issuer | `myatlas.dev` (IONOS); Azure DNS + cert-manager DNS-01 (works with IP allow-lists) | ≈ 0.45 €/month DNS zone plus the registrar fee vs manual certificates | [§ TLS and ingress](#tls-and-ingress) |
 | — | LICENSE | No LICENSE file until the owner decides (contract rule) | Without a license, others have no reuse rights; fine for a private project | README |
 | §21.1 (input only) | Identity provider | **Decided 2026-11-12:** Microsoft Entra External ID (free up to 50,000 MAU). Infra impact: OIDC configuration (issuer, client IDs) in Phase 9; no IdP workload in the cluster; Keycloak stays an optional local test profile. | — | `atlas` roadmap, `atlas-microservices` ADR-0005, [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
@@ -650,12 +653,13 @@ IDs are stable for cross-referencing; the order and gates are in the
       [runbooks/azure-environments.md](../runbooks/azure-environments.md))
 - [ ] **INF-3.2** Public DNS zone `myatlas.dev` in `rg-atlas`, child zone `test.myatlas.dev` in `rg-atlas-test` (NS delegation);
       Private DNS zone for the test PostgreSQL server
-- [ ] **INF-3.3** Test network (`vnet-atlas-test-gwc-001`, NSG allow-list, public IP) and `vm-atlas-test-gwc-001`
+- [x] **INF-3.3** Test network (`vnet-atlas-test-gwc-001`, NSG allow-list, public IP) and `vm-atlas-test-gwc-001`
       (B2ls_v2); cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager)
 - [ ] **INF-3.4** `psql-atlas-test-gwc-001` (B1ms, free quota; database `atlas_test` + login; private access)
 - [ ] **INF-3.5** Key Vault (test) + `atlas-test-secrets` Application (SecretStore, ExternalSecrets); AppProject whitelist
       update
-- [ ] **INF-3.6** TLS: ClusterIssuer (DNS-01) + `atlas-tls` for test; `ingressClassName` set; Ingress IP allow-list for test
+- [ ] **INF-3.6** TLS: Issuer (DNS-01) + `atlas-tls` for test; `ingressClassName` set; access limited by the test NSG
+      (test has its own public IP since ADR-0011, so no Ingress IP allow-list)
 - [ ] **INF-3.7** Apply the AppProject `atlas-test` and the Application `atlas-test` on the test cluster; first automated sync; verify probes and NetworkPolicies on the real
       controller
 

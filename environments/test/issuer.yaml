@@ -1,0 +1,31 @@
+# Let's Encrypt issuer for the test stage (INF-3.6). DNS-01 via Azure DNS, because the test NSG admits only the
+# owner's IPs and an HTTP-01 challenge could not reach the VM. cert-manager authenticates as the VM's user-assigned
+# managed identity `id-atlas-test-gwc-001` through IMDS; that identity is DNS Zone Contributor on the zone
+# `test.myatlas.dev` only (docs/runbooks/azure-environments.md §2 step 10).
+# The IDs below are identifiers, not credentials: nothing can authenticate with them from outside the VM.
+# Namespaced Issuer (not ClusterIssuer) so the AppProject needs no new cluster-scoped kind.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: letsencrypt
+  labels:
+    app.kubernetes.io/name: atlas-issuer
+    app.kubernetes.io/component: tls
+    app.kubernetes.io/part-of: ikigai-atlas
+spec:
+  acme:
+    # No contact email: Let's Encrypt no longer sends expiry mail, and cert-manager renews 30 days before expiry.
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      # ACME account key; created by cert-manager in this namespace, never committed.
+      name: letsencrypt-account-key
+    solvers:
+      - dns01:
+          azureDNS:
+            environment: AzurePublicCloud
+            subscriptionID: 37b831d9-fff3-4e44-8f79-2a0cb2664b4c
+            resourceGroupName: rg-atlas-test
+            hostedZoneName: test.myatlas.dev
+            managedIdentity:
+              # Client ID of id-atlas-test-gwc-001.
+              clientID: 6044d46f-6800-4cfd-ba60-65d1b17ab9e6

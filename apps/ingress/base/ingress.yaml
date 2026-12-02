@@ -6,12 +6,11 @@ metadata:
     app.kubernetes.io/name: atlas-ingress
     app.kubernetes.io/component: ingress
     app.kubernetes.io/part-of: ikigai-atlas
-  # Optional / Proposed (docs/plan/PLAN-INFRASTRUCTURE-CICD.md, "TLS and ingress"): with cert-manager, an
-  # environment overlay may add `cert-manager.io/cluster-issuer: <issuer>` so the `atlas-tls` Secret is
-  # issued and renewed automatically. Not set here: cert-manager is not installed anywhere yet.
+  # TLS: an environment overlay adds `cert-manager.io/issuer: <issuer>`; cert-manager then issues and renews
+  # the `atlas-tls` Secret (test: environments/test/issuer.yaml). Prod has no issuer yet (Phase 9).
 spec:
-  # ingressClassName is intentionally unset: the cluster default IngressClass is used (Traefik on k3s,
-  # the proposed default). Set it in the overlays once the platform decision (ADR-0003) is accepted.
+  # Traefik bundled with k3s (ADR-0003); both stages run it.
+  ingressClassName: traefik
   tls:
     - hosts:
         - myatlas.dev
