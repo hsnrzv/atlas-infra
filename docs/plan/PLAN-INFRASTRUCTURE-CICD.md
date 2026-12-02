@@ -218,7 +218,7 @@ placeholder.
   browsers use HTTPS only.
 - **Controller:** Traefik bundled with k3s ([ADR-0003](../adr/0003-kubernetes-platform.md)); the Ingress sets
   `ingressClassName: traefik`.
-- **Certificates:** cert-manager with Let's Encrypt (test: written 2026-12-02, INF-3.6).
+- **Certificates:** cert-manager with Let's Encrypt (test: certificate issued 2026-12-02, INF-3.6).
   - Test is restricted to allow-listed IPs until Phase 9, and HTTP-01 challenges need inbound port 80
     from the internet. Therefore the recommended solver is **DNS-01 with Azure DNS**, authenticated by managed or
     workload identity. The test identity has *DNS Zone Contributor* only on the child zone `test.myatlas.dev`, the prod
@@ -661,7 +661,7 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [ ] **INF-3.4** `psql-atlas-test-gwc-001` (B1ms, free quota; database `atlas_test` + login; private access)
 - [ ] **INF-3.5** Key Vault (test) + `atlas-test-secrets` Application (SecretStore, ExternalSecrets); AppProject whitelist
       update
-- [ ] **INF-3.6** TLS: ClusterIssuer (DNS-01, created by the bootstrap) + `atlas-tls` for test; `ingressClassName` set; access limited by the test NSG
+- [x] **INF-3.6** TLS: ClusterIssuer (DNS-01, created by the bootstrap) + `atlas-tls` for test; `ingressClassName` set; access limited by the test NSG
       (test has its own public IP since ADR-0011, so no Ingress IP allow-list)
 - [ ] **INF-3.7** Apply the AppProject `atlas-test` and the Application `atlas-test` on the test cluster; first automated sync; verify probes and NetworkPolicies on the real
       controller

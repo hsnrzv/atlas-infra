@@ -9,8 +9,8 @@
   exist (test and prod). The prod network was created before Phase 9; only its public IP costs money (3.29 €/month).
   The subscription was upgraded to pay-as-you-go, the B-series vCPU quotas were raised (§1), and the test VM was
   created as Standard_B2ls_v2 because B2als_v2 was not offered. The Key Vault exists (§2 step 9). On 2026-12-02 the
-  zones `myatlas.dev` and `test.myatlas.dev` were created and delegated (§3.1, §3.2), the name servers were changed
-  at IONOS, and the identity was checked from the VM (§4). PostgreSQL waits for region access (§1 item 6).
+  zones `myatlas.dev` and `test.myatlas.dev` were created and delegated (§3.1, §3.2), the name servers were switched
+  at IONOS, the identity was checked from the VM (§4), and Let's Encrypt issued the test certificate. PostgreSQL waits for region access (§1 item 6).
 - Subnet names are the same in both VNets (`snet-atlas-vm`, `snet-atlas-psql`); the VNet name carries the stage.
 
 ## Prerequisites
@@ -125,6 +125,9 @@ the HSTS preload list, so browsers would show a certificate error. A `www` redir
 At the registrar (IONOS: Domains & SSL → `myatlas.dev` → Nameserver → use your own name servers), replace the name
 servers with the four from the zone's Overview page (`ns1-xx.azure-dns.com`, `.net`, `.org`, `.info`; without the
 trailing dot). The records at IONOS are no longer used after that. The change takes minutes to a few hours.
+Check that the page then says custom name servers, not "IONOS Nameserver (Standardeinstellung)" (the default), and
+that the registry has them: `dig +norec NS myatlas.dev @ns-tld1.charlestonroadregistry.com` lists `azure-dns`.
+On 2026-12-02 public resolvers followed within an hour.
 
 ### 3.2 Now: delegate the test zone
 
