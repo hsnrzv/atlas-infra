@@ -30,10 +30,6 @@ spec:
       kind: ServiceAccount
     - group: apps
       kind: Deployment
-    # INF-3.6: the Let's Encrypt Issuer (environments/test/issuer.yaml). cert-manager itself creates the
-    # Certificate, Order and Challenge objects; Argo CD does not manage them.
-    - group: cert-manager.io
-      kind: Issuer
     - group: networking.k8s.io
       kind: Ingress
     - group: networking.k8s.io

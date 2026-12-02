@@ -223,12 +223,15 @@ placeholder.
     from the internet. Therefore the recommended solver is **DNS-01 with Azure DNS**, authenticated by managed or
     workload identity. The test identity has *DNS Zone Contributor* only on the child zone `test.myatlas.dev`, the prod
     identity only on `myatlas.dev` ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)).
-  - Test uses a namespaced `Issuer` `letsencrypt` (`environments/test/issuer.yaml`), so the AppProject needs no
-    cluster-scoped kind. cert-manager authenticates as the VM's user-assigned identity through IMDS.
+  - Each cluster has a ClusterIssuer `letsencrypt`, created by `bootstrap/install.sh` with the stage's zone. The
+    subscription and client IDs are read from IMDS on the VM, so they are not committed; cert-manager authenticates
+    as the VM's user-assigned identity. A ClusterIssuer, because cert-manager allows ambient (managed identity)
+    credentials only for ClusterIssuers by default (`--issuer-ambient-credentials=false`). Argo CD does not manage
+    it, so the AppProjects need no cert-manager kind.
   - The zones must not be under a `CanNotDelete` lock: a `CanNotDelete` lock is inherited by the record sets of a DNS zone in its scope and stops cert-manager from deleting its `_acme-challenge` TXT records (found 2026-12-02).
   - HTTP-01 is acceptable for prod once it is public.
-  - An overlay adds `cert-manager.io/issuer: <issuer>` to the Ingress; the Secret `atlas-tls` is then
-    issued and renewed automatically.
+  - The base Ingress has the annotation `cert-manager.io/cluster-issuer: letsencrypt`; the Secret `atlas-tls` is
+    then issued and renewed automatically on both stages.
   - Fallback without cert-manager: import a certificate as `atlas-tls` manually. Not recommended, because renewal
     becomes manual.
 - **Later hardening (Phase 9):**
@@ -658,7 +661,7 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [ ] **INF-3.4** `psql-atlas-test-gwc-001` (B1ms, free quota; database `atlas_test` + login; private access)
 - [ ] **INF-3.5** Key Vault (test) + `atlas-test-secrets` Application (SecretStore, ExternalSecrets); AppProject whitelist
       update
-- [ ] **INF-3.6** TLS: Issuer (DNS-01) + `atlas-tls` for test; `ingressClassName` set; access limited by the test NSG
+- [ ] **INF-3.6** TLS: ClusterIssuer (DNS-01, created by the bootstrap) + `atlas-tls` for test; `ingressClassName` set; access limited by the test NSG
       (test has its own public IP since ADR-0011, so no Ingress IP allow-list)
 - [ ] **INF-3.7** Apply the AppProject `atlas-test` and the Application `atlas-test` on the test cluster; first automated sync; verify probes and NetworkPolicies on the real
       controller

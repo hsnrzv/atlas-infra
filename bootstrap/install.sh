@@ -4,7 +4,7 @@
 #   sudo STAGE=test ./bootstrap/install.sh
 #
 # Installs pinned versions of k3s (with its bundled Traefik), Argo CD, cert-manager and the External Secrets
-# Operator, then applies only this stage's AppProject. The Application is applied separately once the database,
+# Operator, creates the Let's Encrypt ClusterIssuer, then applies only this stage's AppProject. The Application is applied separately once the database,
 # secrets and TLS exist. Re-running the script is safe: every step converges to the pinned state.
 set -euo pipefail
 
@@ -18,6 +18,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STAGE="${STAGE:-}"
 K3S_CONFIG=/etc/rancher/k3s/config.yaml
 K3S_MANIFESTS=/var/lib/rancher/k3s/server/manifests
+IMDS=http://169.254.169.254/metadata
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 
 log() { printf '\n==> %s\n' "$*"; }
@@ -115,6 +116,57 @@ done
 for deployment in external-secrets external-secrets-webhook external-secrets-cert-controller; do
   wait_for external-secrets deployment "$deployment" 600
   kubectl -n external-secrets rollout status "deployment/$deployment" --timeout=600s
+done
+
+log "ClusterIssuer letsencrypt (Let's Encrypt, DNS-01 on Azure DNS)"
+# DNS-01, because the test NSG admits only the owner's IPs, so an HTTP-01 challenge could not reach the VM.
+# cert-manager authenticates as the VM's user-assigned identity id-atlas-<stage>-gwc-001 through IMDS; that identity
+# is DNS Zone Contributor on its own stage's zone only (docs/runbooks/azure-environments.md). A ClusterIssuer,
+# because cert-manager allows ambient (managed identity) credentials only for ClusterIssuers by default.
+# The subscription and client IDs are read from IMDS here instead of being committed to this public repository.
+imds() { curl -fsS --noproxy '*' -H Metadata:true "$IMDS/$1"; }
+case "$STAGE" in
+  test) dns_zone=test.myatlas.dev ;;
+  prod) dns_zone=myatlas.dev ;;
+esac
+subscription_id="$(imds 'instance/compute/subscriptionId?api-version=2021-02-01&format=text')"
+resource_group="$(imds 'instance/compute/resourceGroupName?api-version=2021-02-01&format=text')"
+identity_id="/subscriptions/$subscription_id/resourceGroups/$resource_group/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-atlas-$STAGE-gwc-001"
+# The token response names the identity's client ID; the token itself is discarded.
+identity_client_id="$(imds "identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/&msi_res_id=$identity_id" |
+  grep -o '"client_id":"[^"]*"' | cut -d '"' -f 4)"
+[[ -n "$subscription_id" && -n "$identity_client_id" ]] ||
+  die "could not read the subscription or the client ID of id-atlas-$STAGE-gwc-001 from IMDS (is it attached?)"
+cluster_issuer="$(
+  cat <<EOF
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt
+  labels:
+    app.kubernetes.io/managed-by: atlas-bootstrap
+spec:
+  acme:
+    # No contact email: Let's Encrypt no longer sends expiry mail, and cert-manager renews 30 days before expiry.
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-account-key
+    solvers:
+      - dns01:
+          azureDNS:
+            environment: AzurePublicCloud
+            subscriptionID: $subscription_id
+            resourceGroupName: $resource_group
+            hostedZoneName: $dns_zone
+            managedIdentity:
+              clientID: $identity_client_id
+EOF
+)"
+# The cert-manager webhook may need a few more seconds after its rollout before it admits objects.
+for attempt in $(seq 1 24); do
+  printf '%s\n' "$cluster_issuer" | kubectl apply -f - && break
+  ((attempt == 24)) && die "cert-manager did not accept the ClusterIssuer"
+  sleep 5
 done
 
 log "AppProject atlas-$STAGE (the Application follows in the runbook)"

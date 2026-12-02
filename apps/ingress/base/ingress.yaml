@@ -6,8 +6,10 @@ metadata:
     app.kubernetes.io/name: atlas-ingress
     app.kubernetes.io/component: ingress
     app.kubernetes.io/part-of: ikigai-atlas
-  # TLS: an environment overlay adds `cert-manager.io/issuer: <issuer>`; cert-manager then issues and renews
-  # the `atlas-tls` Secret (test: environments/test/issuer.yaml). Prod has no issuer yet (Phase 9).
+  annotations:
+    # cert-manager issues and renews the `atlas-tls` Secret. bootstrap/install.sh creates the ClusterIssuer on each
+    # stage's cluster (Let's Encrypt, DNS-01 on that stage's Azure DNS zone), so it is not part of these manifests.
+    cert-manager.io/cluster-issuer: letsencrypt
 spec:
   # Traefik bundled with k3s (ADR-0003); both stages run it.
   ingressClassName: traefik
