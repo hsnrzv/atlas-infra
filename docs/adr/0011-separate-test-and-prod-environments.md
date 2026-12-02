@@ -53,7 +53,7 @@ comes from separate resource groups, networks, identities, vaults and RBAC scope
 
 | Item | test (`rg-atlas-test`) | prod (`rg-atlas`) |
 |---|---|---|
-| Resource group, tags | `rg-atlas-test`, `project=atlas`, `stage=test`, `owner=<you>`; `CanNotDelete` lock optional | `rg-atlas`, `stage=prod`; **`CanNotDelete` lock** |
+| Resource group, tags | `rg-atlas-test`, `project=atlas`, `stage=test`, `owner=<you>`; `CanNotDelete` lock optional | `rg-atlas`, `stage=prod`; **`CanNotDelete` locks** on the prod resources, not on the group (amended 2026-12-02: a group lock also locks the record sets of the DNS zone `myatlas.dev`, which cert-manager must delete) |
 | VNet (no peering between them) | `vnet-atlas-test-gwc-001` `10.1.0.0/16` | `vnet-atlas-prod-gwc-001` `10.0.0.0/16` |
 | Subnets | `snet-atlas-vm` `10.1.0.0/24`; `snet-atlas-psql` `10.1.1.0/24` (delegated to `Microsoft.DBforPostgreSQL/flexibleServers`) | `snet-atlas-vm` `10.0.0.0/24`; `snet-atlas-psql` `10.0.1.0/24` (delegated) |
 | NSG on the VM subnet | `nsg-atlas-vm-test-gwc-001`: 80/443 **only from the owner's IPs** until Phase 9; SSH only from the owner's IP (or none; use Run Command) | `nsg-atlas-vm-prod-gwc-001`: 80/443 from the internet once Phase 9 allows it; SSH as for test |

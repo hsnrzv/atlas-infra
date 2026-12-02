@@ -70,11 +70,11 @@ fixed: the budget comes first.
 | ID | Item | Depends on | Status |
 |---|---|---|---|
 | INF-3.1 | Azure free account (pay-as-you-go within 30 days), subscription budget + `rg-atlas-test` budget 40 EUR with 50/80/100 % and anomaly alerts, `rg-atlas-test` with tags | owner approval | open |
-| INF-3.2 | Public DNS zone `myatlas.dev` in `rg-atlas`, child zone `test.myatlas.dev` in `rg-atlas-test` (NS delegation); Private DNS zone for the test PostgreSQL server | INF-3.1, domain | in progress: domain `myatlas.dev` bought at IONOS; public zones being created; private zone waits for PostgreSQL |
-| INF-3.3 | Test network (VNet, NSG allow-list, public IP) and `vm-atlas-test-gwc-001` (B2ls_v2); cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager) | INF-3.1 | in progress: network and VM created 2026-12-01; bootstrap run on test 2026-12-02 (k3s, Argo CD, cert-manager, ESO, AppProject `atlas-test`); access check (§3–§4) open |
+| INF-3.2 | Public DNS zone `myatlas.dev` in `rg-atlas`, child zone `test.myatlas.dev` in `rg-atlas-test` (NS delegation); Private DNS zone for the test PostgreSQL server | INF-3.1, domain | in progress: public zones `myatlas.dev` (CAA Let's Encrypt) and `test.myatlas.dev` (delegated, A record) created 2026-12-02, name servers changed at IONOS; private zone waits for PostgreSQL |
+| INF-3.3 | Test network (VNet, NSG allow-list, public IP) and `vm-atlas-test-gwc-001` (B2ls_v2); cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager) | INF-3.1 | done 2026-12-02: network and VM created 2026-12-01; bootstrap run on test (k3s, Argo CD, cert-manager, ESO, AppProject `atlas-test`); access through the SSH tunnel, Argo CD admin password changed |
 | INF-3.4 | `psql-atlas-test-gwc-001` (B1ms, free quota; database `atlas_test` + login; private access) | INF-3.2 | open |
 | INF-3.5 | Key Vault `kv-atlas-test-gwc-001` + `atlas-test-secrets` (SecretStore, ExternalSecrets); AppProject whitelist update | INF-3.3, ADR-0005 | open |
-| INF-3.6 | TLS: ClusterIssuer (DNS-01) + `atlas-tls` for test; `ingressClassName` set; Ingress IP allow-list for test | INF-3.2, INF-3.3 | open |
+| INF-3.6 | TLS: Issuer (DNS-01) + `atlas-tls` for test; `ingressClassName` set; access limited by the test NSG (own public IP since ADR-0011, no Ingress allow-list) | INF-3.2, INF-3.3 | in progress: Issuer `letsencrypt` (Azure DNS, VM managed identity) and `ingressClassName: traefik` written 2026-12-02; identity verified (writes `test.myatlas.dev`, denied on `myatlas.dev`); issuance waits for the Application and the resource-group lock removal |
 | INF-3.7 | Apply the AppProject `atlas-test` and the Application `atlas-test` on the test cluster; first automated sync; verify probes and NetworkPolicies on the real controller | INF-3.4…3.6, Gate 2 | open |
 
 **Gate 3:** `atlas-test` is synced and healthy from Git, serves the frontend and `/api` over TLS to allow-listed
@@ -154,7 +154,7 @@ identity provider Microsoft Entra External ID (2026-11-12).
 | Decision | Recommended default | Needed by |
 |---|---|---|
 | Shared image scanner | Trivy (Apache-2.0); Grype as fallback | Gate 2 |
-| GHCR package visibility | Private until repository visibility is decided; pull Secret via ESO | Gate 2 |
+| GHCR package visibility | Public (checked 2026-12-02); no pull Secret | Gate 2 |
 | ADR-0005 secrets | Key Vault + ESO; VM managed identity as fallback to workload identity | Phase 3 |
 | ADR-0006 frontend hosting | nginx container behind the same Ingress | Phase 3 |
 | Region and domain | Germany West Central; `myatlas.dev` (IONOS) with Azure DNS + DNS-01 | Phase 3 |

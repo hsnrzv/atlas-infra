@@ -1,4 +1,8 @@
 # Public host of the test stage; its DNS zone is in Azure DNS (docs/runbooks/azure-environments.md).
+- op: add
+  path: /metadata/annotations
+  value:
+    cert-manager.io/issuer: letsencrypt
 - op: replace
   path: /spec/rules/0/host
   value: test.myatlas.dev

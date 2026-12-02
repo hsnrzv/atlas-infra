@@ -8,8 +8,9 @@
 - Last rehearsed: never. Progress of the first run: on 2026-12-01 both resource groups, VNets, NSGs and public IPs
   exist (test and prod). The prod network was created before Phase 9; only its public IP costs money (3.29 €/month).
   The subscription was upgraded to pay-as-you-go, the B-series vCPU quotas were raised (§1), and the test VM was
-  created as Standard_B2ls_v2 because B2als_v2 was not offered. The Key Vault exists (§2 step 9). The domain
-  `myatlas.dev` was bought at IONOS; the DNS zones (§3.1, §3.2) are being created.
+  created as Standard_B2ls_v2 because B2als_v2 was not offered. The Key Vault exists (§2 step 9). On 2026-12-02 the
+  zones `myatlas.dev` and `test.myatlas.dev` were created and delegated (§3.1, §3.2), the name servers were changed
+  at IONOS, and the identity was checked from the VM (§4). PostgreSQL waits for region access (§1 item 6).
 - Subnet names are the same in both VNets (`snet-atlas-vm`, `snet-atlas-psql`); the VNet name carries the stage.
 
 ## Prerequisites
@@ -69,7 +70,7 @@ global; if one is taken, change the suffix and use the new name everywhere.
 | 9 | Key Vault `kv-atlas-test-gwc-001` | Standard; **Azure RBAC** permission model; soft delete 7 days; purge protection off (test can be torn down); public access only from `<owner-ip>`, or disabled once ESO works; roles: you get *Key Vault Secrets Officer*, `id-atlas-test-gwc-001` gets *Key Vault Secrets User* |
 | 10 | Public DNS: child zone `test.myatlas.dev` | create the parent zone first (§3.1); create this zone in `rg-atlas-test` and tick "This zone is a child of an existing zone already hosted in Azure DNS" (parent `myatlas.dev`), which writes the delegation (§3.2); `A` record `@` → `4.182.189.91` (`pip-atlas-vm-test-gwc-001`), TTL 1 hour; give `id-atlas-test-gwc-001` the role *DNS Zone Contributor* on **this zone only**, for cert-manager DNS-01 |
 | 11 | Log Analytics `log-atlas-test-gwc-001` (optional) | daily cap 0.1 GB, retention 30 days |
-| 12 | Lock (optional) | `CanNotDelete` on `rg-atlas-test`; without it, a teardown is a single `az group delete` |
+| 12 | Lock (optional) | **not on `rg-atlas-test`**: a `CanNotDelete` lock is inherited by the record sets of a DNS zone in its scope and stops cert-manager from deleting its `_acme-challenge` TXT records (found 2026-12-02). Lock single resources instead, e.g. `pip-atlas-vm-test-gwc-001` (DNS points to its IP) |
 
 After step 8, create the database and the application login from the VM. The server is reachable only inside the
 VNet. Use `az vm run-command invoke` or SSH, and install a client that matches the server version (Ubuntu 24.04
@@ -146,7 +147,7 @@ differs from the test steps; everything else is the same with `prod` in the name
 
 | # | Resource | Prod settings |
 |---|---|---|
-| 1 | Lock | **`CanNotDelete` on `rg-atlas`** (required) |
+| 1 | Locks | **`CanNotDelete` on each prod resource** (required): VM, public IP, PostgreSQL, Key Vault, storage account. Not on `rg-atlas` and not on the zone `myatlas.dev`: a `CanNotDelete` lock is inherited by the record sets of a DNS zone in its scope and stops cert-manager from deleting its `_acme-challenge` TXT records (found 2026-12-02), and the test teardown deletes the `test` NS record |
 | 2 | Budget `bud-atlas-prod` | 140 €/month (155 € after month 12) |
 | 3 | VNet `vnet-atlas-prod-gwc-001` | `10.0.0.0/16`; subnets `snet-atlas-vm` `10.0.0.0/24` and `snet-atlas-psql` `10.0.1.0/24` (delegated); **no peering with test** |
 | 4 | NSG `nsg-atlas-vm-prod-gwc-001` | TCP 80 and 443 from `Internet` **only after the Phase 9 exit criteria are met** (until then from `<owner-ip>/32`); SSH as for test |
@@ -172,13 +173,26 @@ kubectl apply -f argocd/projects/atlas-prod.yaml -f argocd/applications/atlas-pr
 - From the test VM, the prod PostgreSQL host does not resolve and is not reachable. Run the same check in reverse.
 - `id-atlas-test-gwc-001` cannot read `kv-atlas-prod-gwc-001`:
   `az role assignment list --assignee <test-identity-principal-id> --all -o table`.
+- The identity is attached and scoped to its own zone. On the VM, without the Azure CLI:
+
+  ```sh
+  SUB=$(curl -s -H Metadata:true "http://169.254.169.254/metadata/instance/compute/subscriptionId?api-version=2021-02-01&format=text")
+  ID=/subscriptions/$SUB/resourceGroups/rg-atlas-test/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-atlas-test-gwc-001
+  TOKEN=$(curl -s -H Metadata:true "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/&msi_res_id=$ID" | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+  ZONES=https://management.azure.com/subscriptions/$SUB/resourceGroups
+  curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" "$ZONES/rg-atlas-test/providers/Microsoft.Network/dnsZones/test.myatlas.dev?api-version=2018-05-01"   # 200
+  curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" "$ZONES/rg-atlas/providers/Microsoft.Network/dnsZones/myatlas.dev?api-version=2018-05-01"        # 403
+  ```
+
+  The token response also contains the identity's `client_id`, which the test Issuer uses. Checked on 2026-12-02,
+  including from a pod (pods reach IMDS through the node).
 - Each Argo CD shows exactly one Application.
 - Each budget shows its stage's resources; the free-services view shows B1ms hours and the P6 disks consumed.
 
 ## 5. Rollback and teardown
 
-- Test: `az group delete --name rg-atlas-test` (remove the lock first). Afterwards, purge the soft-deleted vault
+- Test: `az group delete --name rg-atlas-test` (remove the resource locks first). Afterwards, purge the soft-deleted vault
   (`az keyvault purge --name kv-atlas-test-gwc-001`) and delete the `test` NS record in `myatlas.dev`.
 - Pause test: deallocate the VM (`az vm deallocate`) and stop the server (`az postgres flexible-server stop`; it starts
   again automatically after seven days).
-- Prod is never torn down with a single command: the lock blocks it, and its data needs a final dump first.
+- Prod is never torn down with a single command: the resource locks block it, and its data needs a final dump first.
