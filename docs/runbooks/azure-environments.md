@@ -184,7 +184,7 @@ kubectl apply -f argocd/projects/atlas-prod.yaml -f argocd/applications/atlas-pr
   curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" "$ZONES/rg-atlas/providers/Microsoft.Network/dnsZones/myatlas.dev?api-version=2018-05-01"        # 403
   ```
 
-  The token response also contains the identity's `client_id`, which the test Issuer uses. Checked on 2026-12-02,
+  The token response also contains the identity's `client_id`, which `bootstrap/install.sh` reads for the ClusterIssuer. Checked on 2026-12-02,
   including from a pod (pods reach IMDS through the node).
 - Each Argo CD shows exactly one Application.
 - Each budget shows its stage's resources; the free-services view shows B1ms hours and the P6 disks consumed.

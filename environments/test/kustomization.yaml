@@ -12,7 +12,6 @@ resources:
   - ../../apps/backend/base
   - ../../apps/frontend/base
   - ../../apps/ingress/base
-  - issuer.yaml
 
 labels:
   - pairs:

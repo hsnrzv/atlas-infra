@@ -4,15 +4,16 @@
   Secrets Operator (ESO), and connect it to Git with that stage's AppProject. The same procedure rebuilds a lost node:
   the node is stateless ([ADR-0003](../adr/0003-kubernetes-platform.md) §3).
 - Scope: everything on the VM. The Azure resources are [azure-environments.md](azure-environments.md); the
-  SecretStore and ExternalSecrets are roadmap item INF-3.5; the Let's Encrypt Issuer (INF-3.6) is part of the stage's
-  manifests (`environments/test/issuer.yaml`).
+  SecretStore and ExternalSecrets are roadmap item INF-3.5. The Let's Encrypt ClusterIssuer (INF-3.6) is created by
+  the script, because its Azure subscription and client IDs are read on the VM and not committed.
 - Script: [`bootstrap/install.sh`](../../bootstrap/install.sh). The pinned versions are at its top.
 - Last rehearsed: 2026-12-02 on test (§1–§4; first run, see the log). Prod: never.
 
 ## Prerequisites
 
 - The stage's VM from [azure-environments.md](azure-environments.md) step 7 (test) or §3.3 (prod), with its
-  user-assigned managed identity attached.
+  user-assigned managed identity `id-atlas-<stage>-gwc-001` attached and *DNS Zone Contributor* on the stage's zone
+  (the script reads the identity's client ID from IMDS and stops if it is missing).
 - SSH to the VM: your IP is allowed on port 22 by the subnet NSG, and you have the private key
   (`ssh -i ~/.ssh/atlas-test azureuser@<vm-ip>`).
 - On your machine: `kubectl` (any recent version).
@@ -45,7 +46,12 @@ The script takes about 3–10 minutes (3 on the first test run). It:
    helm-controller installs them;
 4. installs Argo CD from its pinned `install.yaml` and scales the unused Dex, notifications and ApplicationSet
    controllers to 0;
-5. waits for every rollout and applies **only** `argocd/projects/atlas-<stage>.yaml`.
+5. waits for every rollout;
+6. creates the ClusterIssuer `letsencrypt`: Let's Encrypt, DNS-01 on the stage's Azure DNS zone (`test.myatlas.dev`
+   or `myatlas.dev`), authenticated as the VM's identity. The subscription, resource group and client ID come from
+   the VM's instance metadata (IMDS), so they are not in this public repository. A ClusterIssuer, because
+   cert-manager accepts managed identity credentials only for ClusterIssuers by default;
+7. applies **only** `argocd/projects/atlas-<stage>.yaml`.
 
 Re-running it is safe; it converges to the pinned versions.
 
@@ -89,8 +95,8 @@ Open `https://localhost:8080` and accept the self-signed certificate. Log in as 
 
 ## 5. Connect the stage (after the database, secrets and TLS exist)
 
-The backend needs the Secret `atlas-backend-db` (INF-3.4, INF-3.5). The Ingress certificate `atlas-tls` comes with the
-Application itself: its Issuer (INF-3.6) requests it on the first sync. On test you may apply the Application before
+The backend needs the Secret `atlas-backend-db` (INF-3.4, INF-3.5). The Ingress certificate `atlas-tls` is requested on the
+first sync: the Ingress annotation `cert-manager.io/cluster-issuer: letsencrypt` points at the ClusterIssuer from §2. On test you may apply the Application before
 the database exists, to check TLS and the frontend early; the backend then waits in `CreateContainerConfigError`
 until the Secret appears. Apply the Application:
 
@@ -102,7 +108,8 @@ kubectl -n argocd get application atlas-<stage>    # Synced, Healthy
 Check the certificate (DNS-01 takes 1–3 minutes):
 
 ```sh
-kubectl -n atlas-<stage> get issuer,certificate,challenges     # Issuer Ready; Certificate atlas-tls Ready
+kubectl get clusterissuer letsencrypt                         # Ready
+kubectl -n atlas-<stage> get certificate,challenges            # Certificate atlas-tls Ready
 curl -sI https://test.myatlas.dev | head -1                     # from an allow-listed IP; no certificate error
 ```
 
@@ -131,3 +138,4 @@ k3s supports upgrading one minor version at a time; go through each minor in tur
 | Date | Stage | Action | Duration | Memory used after bootstrap | Notes |
 |---|---|---|---|---|---|
 | 2026-12-02 | test | first bootstrap on `vm-atlas-test-gwc-001` (B2ls_v2, Ubuntu 24.04.5, kernel 7.0.0-1020-azure) | ≈ 3 min | 1972 MiB of 3855 MiB (1882 MiB available), CPU 3 % idle | all pods Running or Completed at the first run; AppProject `atlas-test` created; node Ready on k3s v1.37.2+k3s1; §4 tunnel and Argo CD login worked, admin password changed, initial secret deleted. The app's limits (backend 1 GiB, frontend 64 MiB) fit; a backend rollout with `maxSurge: 1` briefly runs two backends, so watch for OOM kills on the first syncs |
+| 2026-12-02 | test | re-run for the ClusterIssuer (INF-3.6) | | | the first test Issuer had the subscription and client IDs committed and, being namespaced, could not use the managed identity; the script now creates a ClusterIssuer from IMDS. Server-side dry run on test passed (zone `test.myatlas.dev`, `rg-atlas-test`) |
