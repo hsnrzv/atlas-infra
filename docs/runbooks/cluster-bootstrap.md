@@ -63,10 +63,14 @@ sudo kubectl top node && free -m                  # note memory use; record it i
 ```sh
 ssh -i ~/.ssh/atlas-<stage> azureuser@<vm-ip> sudo cat /etc/rancher/k3s/k3s.yaml > ~/.kube/atlas-<stage>.yaml
 chmod 600 ~/.kube/atlas-<stage>.yaml
-ssh -i ~/.ssh/atlas-<stage> -N -L 6443:127.0.0.1:6443 azureuser@<vm-ip> &     # tunnel; the kubeconfig uses 127.0.0.1
+ssh -i ~/.ssh/atlas-<stage> -f -N -o ExitOnForwardFailure=yes -L 6443:127.0.0.1:6443 azureuser@<vm-ip>   # tunnel
 export KUBECONFIG=~/.kube/atlas-<stage>.yaml
 kubectl get nodes
 ```
+
+`-f` puts the tunnel in the background only once the forward works (with `&`, `kubectl` can start too early and get
+"connection refused"). The kubeconfig points to `127.0.0.1:6443`. Close the tunnel with
+`kill $(lsof -ti tcp:6443 -sTCP:LISTEN)`.
 
 The kubeconfig is a cluster-admin credential: keep it out of Git (`.gitignore` excludes kubeconfigs) and do not
 share it. Use one tunnel at a time, because test and prod both listen on local port 6443.
