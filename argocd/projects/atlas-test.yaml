@@ -20,7 +20,7 @@ spec:
     - group: ""
       kind: Namespace
   # Namespaced: exactly the kinds rendered by environments/*. Extend deliberately (e.g. batch/Job for the
-  # migration hook in ADR-0008, external-secrets.io/ExternalSecret for ADR-0005) in the same PR that needs it.
+  # migration hook in ADR-0008) in the same PR that needs it.
   namespaceResourceWhitelist:
     - group: ""
       kind: ConfigMap
@@ -30,6 +30,14 @@ spec:
       kind: ServiceAccount
     - group: apps
       kind: Deployment
+    # In-cluster PostgreSQL for test (ADR-0012); its PVC comes from volumeClaimTemplates (created by the controller).
+    - group: apps
+      kind: StatefulSet
+    # Credentials from Key Vault (ADR-0005); ESO, not Argo CD, owns the resulting Secrets.
+    - group: external-secrets.io
+      kind: SecretStore
+    - group: external-secrets.io
+      kind: ExternalSecret
     - group: networking.k8s.io
       kind: Ingress
     - group: networking.k8s.io

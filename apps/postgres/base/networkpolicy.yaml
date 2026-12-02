@@ -1,0 +1,38 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: atlas-postgres-allow-ingress
+  labels:
+    app.kubernetes.io/name: atlas-postgres
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: ikigai-atlas
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: atlas-postgres
+  policyTypes: ["Ingress"]
+  ingress:
+    # Only the backend pods of the same namespace may connect.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: atlas-backend
+      ports:
+        - port: postgres
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: atlas-postgres-deny-egress
+  labels:
+    app.kubernetes.io/name: atlas-postgres
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: ikigai-atlas
+spec:
+  # PostgreSQL never initiates connections (no replication, no extensions that call out).
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: atlas-postgres
+  policyTypes: ["Egress"]
+  egress: []

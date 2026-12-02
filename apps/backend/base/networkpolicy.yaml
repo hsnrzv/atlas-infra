@@ -43,8 +43,8 @@ spec:
           protocol: UDP
         - port: 53
           protocol: TCP
-    # PostgreSQL. The database host is an open decision (docs/adr/0004-database-hosting.md); narrow `to:`
-    # to the managed server's private endpoint/subnet CIDR once it exists.
+    # PostgreSQL. Test narrows `to:` to the in-cluster atlas-postgres pods (environments/test, ADR-0012); prod
+    # narrows it to the managed server's delegated subnet CIDR once it exists (ADR-0004).
     # Phase 9 will add HTTPS egress to the chosen OIDC provider here.
     - ports:
         - port: 5432

@@ -93,9 +93,11 @@ Open `https://localhost:8080` and accept the self-signed certificate. Log in as 
 (User Info → Update password), store it in your password manager, then delete the initial secret:
 `kubectl -n argocd delete secret argocd-initial-admin-secret`.
 
-## 5. Connect the stage (after the database, secrets and TLS exist)
+## 5. Connect the stage (after the Key Vault secrets exist)
 
-The backend needs the Secret `atlas-backend-db` (INF-3.4, INF-3.5). The Ingress certificate `atlas-tls` is requested on the
+The backend needs the Secret `atlas-backend-db` (INF-3.4, INF-3.5), which ESO creates from Key Vault. On test the
+Application also brings PostgreSQL (`atlas-postgres`, [ADR-0012](../adr/0012-self-managed-postgresql-for-test.md));
+create the Key Vault secret `atlas-postgres-password` first ([azure-environments.md](azure-environments.md) §2). The Ingress certificate `atlas-tls` is requested on the
 first sync: the Ingress annotation `cert-manager.io/cluster-issuer: letsencrypt` points at the ClusterIssuer from §2. On test you may apply the Application before
 the database exists, to check TLS and the frontend early; the backend then waits in `CreateContainerConfigError`
 until the Secret appears. Apply the Application:
@@ -124,7 +126,8 @@ k3s supports upgrading one minor version at a time; go through each minor in tur
 ## Rebuild a lost node
 
 1. Delete and recreate the VM with the same settings ([azure-environments.md](azure-environments.md) step 7). The
-   public IP, identity, database and Key Vault survive, because they are separate resources.
+   public IP, identity and Key Vault survive, because they are separate resources; so does the prod database. The
+   **test database lives on the VM disk** (ADR-0012): a rebuilt test node starts with an empty database.
 2. Run §1–§5. Argo CD syncs the stage from Git; ESO reads the secrets again; cert-manager issues a new certificate.
    Let's Encrypt allows 5 duplicate certificates per week, so avoid repeated rebuilds in one week.
 3. Record the time it took in the log below (target ≤ 2 hours, [PLAN](../plan/PLAN-INFRASTRUCTURE-CICD.md)).

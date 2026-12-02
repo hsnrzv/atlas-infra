@@ -1,0 +1,139 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: atlas-postgres
+  labels:
+    app.kubernetes.io/name: atlas-postgres
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: ikigai-atlas
+spec:
+  serviceName: atlas-postgres
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: atlas-postgres
+  # Keep the volume when the StatefulSet is deleted or scaled down; delete the PVC deliberately to reset test data.
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: atlas-postgres
+        app.kubernetes.io/component: database
+        app.kubernetes.io/part-of: ikigai-atlas
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      # uid/gid 70 is the `postgres` user of the Alpine image, so the entrypoint runs initdb without gosu/chown.
+      # Pod Security Standard `restricted` (environments/<env>/namespace.yaml).
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          # Tag/digest is set per environment via `images:` in environments/<env>/kustomization.yaml.
+          image: postgres
+          imagePullPolicy: IfNotPresent
+          # Sized for a 4 GiB single-node test VM next to the backend (JVM) and k3s, Argo CD, cert-manager and ESO.
+          # max_connections: backend Hikari pool (10) x 2 during a rolling update + psql/admin headroom.
+          args:
+            - -c
+            - max_connections=30
+            - -c
+            - shared_buffers=64MB
+            - -c
+            - effective_cache_size=192MB
+            - -c
+            - work_mem=2MB
+            - -c
+            - maintenance_work_mem=32MB
+            - -c
+            - log_min_duration_statement=1000
+          ports:
+            - name: postgres
+              containerPort: 5432
+              protocol: TCP
+          env:
+            - name: POSTGRES_DB
+              value: atlas
+            - name: POSTGRES_USER
+              value: atlas
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: atlas-postgres
+                  key: POSTGRES_PASSWORD
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          # TCP check: during first-start initdb the temporary server listens on the Unix socket only, so the pod
+          # stays unready until the real server accepts TCP connections.
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "atlas", "-d", "atlas"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "atlas", "-d", "atlas"]
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "atlas", "-d", "atlas"]
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          lifecycle:
+            preStop:
+              # Fast shutdown: a smart shutdown (SIGTERM) would wait for the backend's pooled connections until
+              # the grace period ends and the kubelet kills PostgreSQL (crash recovery on the next start).
+              exec:
+                command: ["sh", "-c", "pg_ctl stop -D \"$PGDATA\" -m fast -w -t 50"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            # PostgreSQL 18 images keep PGDATA below /var/lib/postgresql (/var/lib/postgresql/18/docker).
+            - name: data
+              mountPath: /var/lib/postgresql
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: run
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: atlas-postgres
+          app.kubernetes.io/component: database
+          app.kubernetes.io/part-of: ikigai-atlas
+      spec:
+        # Cluster default StorageClass (k3s: local-path on the VM's OS disk). local-path does not enforce the size.
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi

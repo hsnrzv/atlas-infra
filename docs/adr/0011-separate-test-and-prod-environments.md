@@ -1,6 +1,8 @@
 # ADR-0011: Separate Azure environments for test and prod — free tier for test, paid sizes for prod
 
-- Status: Accepted (2026-11-30); test VM size amended 2026-12-01 (§2)
+- Status: Accepted (2026-11-30); test VM size amended 2026-12-01 (§2); test database amended 2026-12-02 by
+  [ADR-0012](0012-self-managed-postgresql-for-test.md): PostgreSQL in k3s instead of `psql-atlas-test-gwc-001`, no
+  private DNS zone for test
 - Date: 2026-11-30
 - Deciders: Repository owner (@hsnrzv); platform engineering (sizing and review)
 - Supersedes: [ADR-0010](0010-three-stages-local-test-prod.md) §3 "One Azure setup for test and prod" and its

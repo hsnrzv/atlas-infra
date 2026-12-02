@@ -236,7 +236,7 @@ The free-service lists the owner supplied on 2026-11-12 were checked against thi
 
 | Free service (period) | Quota | Applies to |
 |---|---|---|
-| PostgreSQL Flexible Server (12 months) | 750 h B1ms, 32 GB storage, 32 GB backup | one server for a full month: the test server `psql-atlas-test-gwc-001` |
+| PostgreSQL Flexible Server (12 months) | 750 h B1ms, 32 GB storage, 32 GB backup | not used: B1ms was not offered in any region; test runs PostgreSQL in k3s ([ADR-0012](../adr/0012-self-managed-postgresql-for-test.md)) |
 | Disk Storage (12 months) | 2 × P6 64 GB | the P6 OS disks of the test VM and (if created in year 1) the prod VM |
 | Key Vault (12 months) | 10,000 operations | both vaults (ESO reads) |
 | Blob Storage (12 months) | 5 GB Hot LRS | weekly prod dumps (Phase 9; Cool tier costs cents) |
@@ -260,13 +260,13 @@ DNS zone.
 | VM | 31.97 (B2ls_v2) | 31.97 | 56.65 (B2as_v2) | 56.65 |
 | OS disk P6 | 0.00 (free quota) | 10.08 | 0.00 (second free P6, if created in year 1) | 10.08 |
 | Public IPv4 | 3.29 | 3.29 | 3.29 | 3.29 |
-| PostgreSQL | 0.00 (B1ms, free quota) | 17.00 | 56.13 (B2s) | 56.13 |
-| DNS: public zone + private zone | 0.90 | 0.90 | 0.90 | 0.90 |
+| PostgreSQL | 0.00 (in k3s, ADR-0012) | 0.00 | 56.13 (B2s) | 56.13 |
+| DNS: public zone (+ private zone for prod) | 0.45 | 0.45 | 0.90 | 0.90 |
 | Key Vault, Log Analytics, Blob, bandwidth, External ID | ≈ 0 | < 0.50 | ≈ 0 | < 0.50 |
-| **Total** | **≈ 36** | **≈ 64** | **≈ 117** | **≈ 127** |
+| **Total** | **≈ 36** | **≈ 46** | **≈ 117** | **≈ 127** |
 
-Phases 3–8 (test only): ≈ 36 €/month in year 1, ≈ 64 € after it. Phase 9+ (both): ≈ 153 € in year 1, ≈ 191 € after
-it. The earlier shared setup ([ADR-0010](../adr/0010-three-stages-local-test-prod.md), one B2as_v2 VM and one B1ms
+Phases 3–8 (test only): ≈ 36 €/month in year 1, ≈ 46 € after it (≈ 64 € before ADR-0012 moved the test database into
+k3s on 2026-12-02). Phase 9+ (both): ≈ 153 € in year 1, ≈ 173 € after it. The earlier shared setup ([ADR-0010](../adr/0010-three-stages-local-test-prod.md), one B2as_v2 VM and one B1ms
 server for both stages) cost ≈ 61 / ≈ 88 €.
 
 Not included: VAT, the domain registration (external registrar), GitHub, and the Phase 10 store accounts.
