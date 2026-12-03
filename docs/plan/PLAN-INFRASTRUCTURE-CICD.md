@@ -666,6 +666,8 @@ IDs are stable for cross-referencing; the order and gates are in the
       (test has its own public IP since ADR-0011, so no Ingress IP allow-list)
 - [x] **INF-3.7** Apply the AppProject `atlas-test` and the Application `atlas-test` on the test cluster; first automated sync; verify probes and NetworkPolicies on the real
       controller
+- [ ] **INF-3.8** Admin VPN: WireGuard on the test VM (`bootstrap/wireguard.sh`, ADR-0013); NSG UDP 51820 from the owner IP; PostgreSQL
+      NetworkPolicy rule for the VPN range
 
 ### Phase 4 — Acceptance on test and promotion
 
