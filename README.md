@@ -78,11 +78,12 @@ apps/
   postgres/base/           test only (ADR-0012): PostgreSQL StatefulSet, Service, NetworkPolicies
 environments/
   test/ prod/              overlays: Namespace (Pod Security `restricted`), replicas, resources, host, image pins;
-                           test also: SecretStore + ExternalSecrets (Key Vault via ESO)
+                           test also: SecretStore + ExternalSecrets (Key Vault via ESO), PostgreSQL VPN policy
 argocd/
   projects/atlas-<stage>.yaml  AppProject per cluster: this repo only, one namespace, whitelisted kinds
   applications/            atlas-test (automated sync) and atlas-prod (manual sync)
 bootstrap/install.sh       pinned k3s, Argo CD, cert-manager, ESO install on a stage VM (docs/runbooks/cluster-bootstrap.md)
+bootstrap/wireguard.sh     admin VPN on a stage VM: WireGuard server and peers (docs/runbooks/admin-vpn.md, ADR-0013)
 local/                     Docker Compose full stack (local stage, demo data) + edge nginx config + stack.sh
 policies/                  policy checks (what is enforced now, what is planned)
 scripts/validate.sh        render + validate all overlays

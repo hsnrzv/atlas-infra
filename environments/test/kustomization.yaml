@@ -41,6 +41,10 @@ patches:
     target:
       kind: NetworkPolicy
       name: atlas-backend-restrict-egress
+  - path: postgres/networkpolicy-vpn-patch.yaml
+    target:
+      kind: NetworkPolicy
+      name: atlas-postgres-allow-ingress
   - path: ingress-patch.yaml
     target:
       kind: Ingress
