@@ -21,7 +21,6 @@ decisions live in `atlas-microservices/docs/adr/`.
 | [0010](0010-three-stages-local-test-prod.md) | Three stages — local, test and prod — with test and prod on one Azure setup | Accepted (§3 superseded by 0011) | 2026-11-30 |
 | [0011](0011-separate-test-and-prod-environments.md) | Separate Azure environments for test and prod: free tier for test, paid sizes for prod | Accepted (test database amended by 0012) | 2026-11-30 |
 | [0012](0012-self-managed-postgresql-for-test.md) | Self-managed PostgreSQL in k3s for the test stage | Accepted | 2026-12-02 |
-| [0013](0013-admin-vpn-wireguard-on-the-vm.md) | Admin VPN with WireGuard on the stage VM | Accepted | 2026-12-03 |
 
 ## Status meanings
 

@@ -65,7 +65,7 @@ global; if one is taken, change the suffix and use the new name everywhere.
 | 1 | Resource group `rg-atlas-test` | region Germany West Central; tags `project=atlas`, `stage=test`, `owner=<you>` |
 | 2 | Budget `bud-atlas-test` (scope: the resource group) | 40 €/month (72 € after month 12); alerts at 50, 80 and 100 % actual and 100 % forecast |
 | 3 | VNet `vnet-atlas-test-gwc-001` | address space `10.1.0.0/16`; subnet `snet-atlas-vm` `10.1.0.0/24`; subnet `snet-atlas-psql` `10.1.1.0/24` **delegated to `Microsoft.DBforPostgreSQL/flexibleServers`**; no peering |
-| 4 | NSG `nsg-atlas-vm-test-gwc-001`, associated with `snet-atlas-vm` | inbound: allow TCP 443 and 80 from `<owner-ip>/32` (priority 100 and 110); allow TCP 22 from `<owner-ip>/32` (120), or no SSH rule and use Run Command; nothing else (the default rules deny the rest); allow **UDP 51820** from `<owner-ip>/32` (130) for the admin VPN ([admin-vpn.md](admin-vpn.md), ADR-0013) |
+| 4 | NSG `nsg-atlas-vm-test-gwc-001`, associated with `snet-atlas-vm` | inbound: allow TCP 443 and 80 from `<owner-ip>/32` (priority 100 and 110); allow TCP 22 from `<owner-ip>/32` (120), or no SSH rule and use Run Command; nothing else (the default rules deny the rest) |
 | 5 | Public IP `pip-atlas-vm-test-gwc-001` | SKU Standard, static, IPv4 |
 | 6 | Managed identity `id-atlas-test-gwc-001` | user-assigned |
 | 7 | VM `vm-atlas-test-gwc-001` | **Standard_B2ls_v2** (B2als_v2 was not offered to the subscription, ADR-0011 §2); Ubuntu Server 24.04 LTS x64 Gen2; Trusted launch with secure boot and vTPM; SSH key authentication (Ed25519); public inbound ports "None"; OS disk **Premium SSD P6 (64 GiB)**, the free disk quota; NIC in `snet-atlas-vm` with `pip-atlas-vm-test-gwc-001`; NIC NSG "None" (the subnet NSG applies); identity `id-atlas-test-gwc-001`; boot diagnostics with a managed storage account; auto-shutdown off |
@@ -95,9 +95,8 @@ kubectl -n atlas-test get pods,pvc                        # atlas-postgres-0 Run
 kubectl -n atlas-test exec atlas-postgres-0 -- psql -U atlas -d atlas -c '\dn'   # schema atlas after Flyway ran
 ```
 
-Connect from your machine (IntelliJ, psql): preferably over the admin VPN ([admin-vpn.md](admin-vpn.md): host
-`atlas-postgres.atlas-test.svc.cluster.local`, port `5432`). Without it, the database has no public endpoint and its
-NetworkPolicy admits only the backend and VPN peers, so tunnel a `kubectl port-forward` over SSH (port-forward enters the pod through the kubelet, not the pod
+Connect from your machine (IntelliJ, psql): the database has no public endpoint and its NetworkPolicy admits only the
+backend, so tunnel a `kubectl port-forward` over SSH (port-forward enters the pod through the kubelet, not the pod
 network). Keep the terminal open while connected; `15432` avoids a clash with the local compose database on `5432`:
 
 ```sh
