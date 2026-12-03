@@ -130,6 +130,16 @@ kubectl -n argocd get appproject atlas-<stage> -o jsonpath='{.spec.namespaceReso
 Adding a kind is harmless while the Application does not render it yet. If the PR is abandoned, apply the file from
 `main` again.
 
+If the PR was merged first, every sync of the stage fails as a whole (nothing new is applied, the running pods stay)
+and Argo CD stops retrying that commit. Apply the file from `main`, then request a sync:
+
+```sh
+sudo kubectl apply -f argocd/projects/atlas-<stage>.yaml          # on the VM; kubectl through the tunnel needs no sudo
+sudo kubectl -n argocd patch application atlas-<stage> --type merge \
+  -p '{"operation":{"initiatedBy":{"username":"<you>"},"sync":{"revision":"main"}}}'
+sudo kubectl -n argocd get application atlas-<stage>               # Synced, Healthy
+```
+
 ## Post-sync smoke test (test)
 
 Every sync of `atlas-test` ends with the PostSync hook Job `atlas-smoke-test` (`apps/smoke-test/base`). A failing Job
@@ -177,3 +187,4 @@ k3s supports upgrading one minor version at a time; go through each minor in tur
 | 2026-12-02 | test | ClusterIssuer re-run and first Application sync (§5) | ≈ 1 min to a certificate | | ClusterIssuer Ready; `atlas-tls` issued by Let's Encrypt (DNS-01) for `test.myatlas.dev`; frontend Running; backend in `CreateContainerConfigError` until `atlas-backend-db` exists, as expected |
 | 2026-12-03 | test | Key Vault secret + sync of PostgreSQL and ExternalSecrets (§5, ADR-0012) | ≈ 1 min | | ExternalSecrets `SecretSynced`; `atlas-postgres-0` Running, PVC Bound; backend connects, Flyway validates; backend start-up then stops without a JWT issuer (R-2) |
 | 2026-12-03 | test | JWT issuer/audience (Entra External ID tenant "Atlas Test") + NetworkPolicy check with temporary pods | ≈ 3 min to backend Ready | ≈ 1.3 GiB available; backend 276 MiB, postgres 54 MiB | Application Synced/Healthy; frontend `200`, `/api` `401`; egress/ingress policies enforced (see roadmap INF-3.7) |
+| 2026-12-03 | test | AppProject `atlas-test` + `batch/Job` applied after INF-4.3 was merged (§ Change the AppProject), manual sync | ≈ 2 min | | sync had stopped on the not-permitted Job; after the apply and a sync: Synced, Healthy; first PostSync `atlas-smoke-test` passed all 5 checks (Services, Ingress + TLS + CSP, `/api` 401, forged token 401) |
