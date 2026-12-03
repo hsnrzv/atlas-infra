@@ -167,6 +167,7 @@ apps/
   frontend/base/           Deployment, Service, NetworkPolicies
   ingress/base/            Ingress (/api -> backend, / -> frontend, TLS secret atlas-tls)
   namespace-baseline/base/ default-deny ingress NetworkPolicy
+  smoke-test/base/         PostSync smoke-test Job, script, NetworkPolicies (test)
 environments/
   test|prod/
     kustomization.yaml     namespace, labels, profile, image pins (images: newTag/digest)
@@ -454,7 +455,7 @@ content:
 | `docs/runbooks/cluster-bootstrap.md` + `bootstrap/` (pinned k3s, Argo CD and add-on install) | 3 | create or recreate a cluster reproducibly |
 | `argocd/applications/atlas-<env>-secrets.yaml`, `environments/<env>/secrets/` (SecretStore, ExternalSecret) | 3 | secrets via ESO ([ADR-0005](../adr/0005-secrets-management.md)) |
 | `environments/<env>/certificates/` or issuer annotations | 3 | cert-manager DNS-01 |
-| `environments/test/smoke-test-job.yaml` (PostSync hook) | 4 | post-sync smoke test (§17.4) |
+| `apps/smoke-test/base/` (PostSync hook Job, script, NetworkPolicies), included by `environments/test` | 4 | post-sync smoke test (§17.4); prod adds it with its `batch/Job` whitelist in Phase 9 |
 | `.github/workflows/promote.yml` (`workflow_dispatch`) | 4 | open promotion PRs that copy the tag and digest |
 | `environments/{test,prod}/migration-job.yaml` (PreSync hook) | 9 | migrations before rollout ([ADR-0008](../adr/0008-database-migration-execution.md)) |
 | `docs/runbooks/{backup-restore,rollback,secret-rotation,teardown}.md` | 4/9 | operations |
@@ -520,7 +521,7 @@ when they are introduced.
 | Validate manifests in CI | `scripts/validate.sh`: render every overlay, image policy, no Secrets, kubeconform `-strict` against Kubernetes 1.37 schemas and pinned CRD schemas for Argo CD | now (`manifests-ci`) |
 | Container health checks and startup ordering | Compose `depends_on: condition: service_healthy` (postgres → backend → edge), container healthchecks, and the sibling container-workflow smoke tests. In clusters: probes and Argo CD waves and hooks. | now (local, CI); Phase 3+ (cluster) |
 | Scan containers and dependencies | dependency review now; image scan with publishing | now / Phase 2–3 |
-| Smoke test after Argo CD sync (test, prod) | PostSync hook Job: `GET /healthz` through the frontend Service; backend readiness through the backend Service; `GET /api/v1/...` through the Ingress | Phase 4 |
+| Smoke test after Argo CD sync (test, prod) | PostSync hook Job (`apps/smoke-test/base/smoke-test.sh`): `GET /healthz` through the frontend Service; backend readiness through the backend Service; through the Ingress with TLS: `GET /` with CSP, `GET /api/v1/profile` 401 problem JSON without a token and with a forged token (the backend reaches its issuer); optional 200 with `ATLAS_TOKEN` | Phase 4 (test implemented 2026-12-04) |
 | Backup restoration in a disposable environment | PITR into a new server, smoke test, delete; timings recorded | Phase 9, then quarterly |
 | Rollback and migration compatibility | Revert-and-sync drill in test; backend CI test running the previous release against the new schema | Phase 4 (drill), before Phase 9 (CI test) |
 
@@ -671,7 +672,7 @@ IDs are stable for cross-referencing; the order and gates are in the
 
 - [ ] **INF-4.1** `atlas-microservices`: `openapi-publish.yml` (BE-4.1)
 - [x] **INF-4.2** ~~`atlas-staging` live~~ — retired by ADR-0010; test takes the acceptance role
-- [ ] **INF-4.3** PostSync smoke-test Job for test (AppProject: `batch/Job`)
+- [ ] **INF-4.3** PostSync smoke-test Job for test (AppProject: `batch/Job`) — implemented in `apps/smoke-test/base`; open until the first PostSync run passes on test
 - [ ] **INF-4.4** `promote.yml` workflow: open a promotion PR copying the tag and digest test → prod
 - [ ] **INF-4.5** E2E suite runs against test (Phase 4 exit criterion)
 - [ ] **INF-4.6** Rollback runbook + drill in test (revert promotion, sync, verify)

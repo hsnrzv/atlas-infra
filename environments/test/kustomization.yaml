@@ -16,6 +16,8 @@ resources:
   - ../../apps/postgres/base
   - secretstore.yaml
   - externalsecrets.yaml
+  # PostSync smoke test after every sync (INF-4.3).
+  - ../../apps/smoke-test/base
 
 labels:
   - pairs:
@@ -33,6 +35,11 @@ configMapGenerator:
       # the app registration `atlas-api-test` (v2 access tokens carry the client ID as `aud`).
       - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI=https://69347185-eb0e-43dd-b420-a7a40d1b090c.ciamlogin.com/69347185-eb0e-43dd-b420-a7a40d1b090c/v2.0
       - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_AUDIENCES=0dfa6e38-fbe1-4377-a575-e09e83ddb785
+  # Same host as ingress-patch.yaml.
+  - name: atlas-smoke-test-config
+    behavior: merge
+    literals:
+      - PUBLIC_URL=https://test.myatlas.dev
 
 patches:
   - path: backend/deployment-patch.yaml
@@ -54,6 +61,10 @@ images:
   - name: postgres
     newTag: 18.7-alpine
     digest: sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+  # Smoke-test Job (apps/smoke-test/base).
+  - name: curlimages/curl
+    newTag: 8.23.0
+    digest: sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
   - name: ghcr.io/hsnrzv/atlas-backend
     newTag: main-a7436f0f11bb
     digest: sha256:79fa302b673ffca63a87543f35e31a532ed9a1d2f94d174e0499a57624874b18
