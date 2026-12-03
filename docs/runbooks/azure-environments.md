@@ -95,6 +95,21 @@ kubectl -n atlas-test get pods,pvc                        # atlas-postgres-0 Run
 kubectl -n atlas-test exec atlas-postgres-0 -- psql -U atlas -d atlas -c '\dn'   # schema atlas after Flyway ran
 ```
 
+Connect from your machine (IntelliJ, psql): the database has no public endpoint and its NetworkPolicy admits only the
+backend, so tunnel a `kubectl port-forward` over SSH (port-forward enters the pod through the kubelet, not the pod
+network). Keep the terminal open while connected; `15432` avoids a clash with the local compose database on `5432`:
+
+```sh
+ssh -i ~/.ssh/atlas-test -L 15432:127.0.0.1:15432 azureuser@4.182.189.91 \
+  'sudo kubectl -n atlas-test port-forward svc/atlas-postgres 15432:5432'
+# password (or read the Key Vault secret atlas-postgres-password):
+ssh -i ~/.ssh/atlas-test azureuser@4.182.189.91 \
+  "sudo kubectl -n atlas-test get secret atlas-postgres -o jsonpath='{.data.POSTGRES_PASSWORD}' | base64 -d"
+```
+
+Data source: host `localhost`, port `15432`, database `atlas`, user `atlas`, schema `atlas`. Flyway owns the schema: do not
+change tables by hand.
+
 Rotate the password: set a new value in Key Vault; ESO refreshes both Secrets within the hour (or annotate the
 ExternalSecrets with `force-sync=$(date +%s)`). PostgreSQL reads `POSTGRES_PASSWORD` only when it initialises an empty
 volume, so also change the role and restart the backend:
