@@ -45,7 +45,21 @@ spec:
           protocol: TCP
     # PostgreSQL. Test narrows `to:` to the in-cluster atlas-postgres pods (environments/test, ADR-0012); prod
     # narrows it to the managed server's delegated subnet CIDR once it exists (ADR-0004).
-    # Phase 9 will add HTTPS egress to the chosen OIDC provider here.
     - ports:
         - port: 5432
+          protocol: TCP
+    # HTTPS to the OIDC provider (Entra External ID, `*.ciamlogin.com`): discovery document and JWKS (backend ADR-0005).
+    # NetworkPolicy cannot match host names, so this allows TCP 443 to public addresses only; cluster, VNet,
+    # link-local (including the instance metadata service 169.254.169.254) and CGNAT ranges stay blocked.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - port: 443
           protocol: TCP

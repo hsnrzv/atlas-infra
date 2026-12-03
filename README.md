@@ -138,6 +138,11 @@ Test: `environments/test/secretstore.yaml` and `externalsecrets.yaml` (ESO reads
 managed identity). Prod gets its own SecretStore and ExternalSecret for the managed server in Phase 9. Without the
 Secret the backend pods do not start, which is intentional: there is no fallback to committed credentials.
 
+The JWT issuer and audience are configuration, not secrets: `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI` and
+`_AUDIENCES` are ConfigMap literals per overlay (test: Entra External ID tenant "Atlas Test"). Outside `local` the
+backend refuses to start without both (backend ADR-0005); its egress allows HTTPS to public addresses for discovery
+and JWKS.
+
 ## Links
 
 - Infrastructure & CI/CD plan: [docs/plan/PLAN-INFRASTRUCTURE-CICD.md](docs/plan/PLAN-INFRASTRUCTURE-CICD.md)
