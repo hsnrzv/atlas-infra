@@ -87,6 +87,7 @@ bootstrap/install.sh       pinned k3s, Argo CD, cert-manager, ESO install on a s
 local/                     Docker Compose full stack (local stage, demo data) + edge nginx config + stack.sh
 policies/                  policy checks (what is enforced now, what is planned)
 scripts/validate.sh        render + validate all overlays
+scripts/promote.sh         copy tag + digest test → prod for the promotion PR (docs/runbooks/promotion.md)
 scripts/test-token.sh      access token of the test e2e client (backend R-2; docs/runbooks/azure-environments.md)
 docs/
   plan/                    PLAN-INFRASTRUCTURE-CICD.md

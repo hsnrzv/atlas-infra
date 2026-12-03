@@ -269,7 +269,7 @@ Phase 9.
 | `backend-ci.yml` | `atlas-microservices` | exists | PR + push `main`: `./mvnw verify` (unit, Spring Modulith architecture, Testcontainers integration tests, with an assertion that they ran), test reports, dependency review | Coverage report and gate; migration compatibility test (N−1 app vs N schema) before Phase 9 |
 | `backend-container.yml` | `atlas-microservices` | exists (build only) | Builds the image (`push: false`) and smoke-tests it with PostgreSQL 18 and the health probes | Phase 2/3: publish to GHCR, SBOM + provenance, image scan, bump PR to `atlas-infra` dev |
 | `openapi-publish.yml` | `atlas-microservices` | not yet | — | Phase 4 (BE-4.1). The Phase 3 exit criterion "API contract published" is met by the committed snapshot (BE-3.82). This workflow then: version the OpenAPI document, fail on breaking changes against the last release |
-| `manifests-ci.yml` | `atlas-infra` | exists | PR + push `main`: `scripts/validate.sh` with kubeconform required, rendered-manifest artifact, shellcheck, `docker compose config`, yamllint | Phase 4: diff of rendered manifests posted on PRs; promotion helper workflow (`workflow_dispatch`) that opens the staging/prod promotion PR |
+| `manifests-ci.yml` | `atlas-infra` | exists | PR + push `main`: `scripts/validate.sh` with kubeconform required, rendered-manifest artifact, shellcheck, `docker compose config`, yamllint | Phase 4: diff of rendered manifests posted on PRs. The promotion PR is opened by `promote.yml` (exists), which dispatches this workflow on its branch |
 
 Conventions for all workflows:
 - least-privilege `permissions` (default `contents: read`);
@@ -305,6 +305,9 @@ PR → CI (app repo) → merge to main → image main-<sha> published → bot PR
 ```
 
 - **Explicit and auditable:** every stage change is a commit in `atlas-infra`, and prod also requires a human sync. Prod is never deployed because a feature branch merged (§16.3/16.4).
+- **Promotion PR:** the `promote` workflow (`scripts/promote.sh`) copies tag and digest test → prod. Without a release
+  workflow in the app repos yet, prod gets test's `main-<sha>` tags; a release tag `X.Y.Z` is accepted once it exists
+  and resolves to test's digest ([promotion.md](../runbooks/promotion.md)).
 - **Migrations (§16.4, [ADR-0008](../adr/0008-database-migration-execution.md)):**
   - Expand/contract across releases:
     1. add nullable or new elements;
@@ -456,7 +459,8 @@ content:
 | `argocd/applications/atlas-<env>-secrets.yaml`, `environments/<env>/secrets/` (SecretStore, ExternalSecret) | 3 | secrets via ESO ([ADR-0005](../adr/0005-secrets-management.md)) |
 | `environments/<env>/certificates/` or issuer annotations | 3 | cert-manager DNS-01 |
 | `apps/smoke-test/base/` (PostSync hook Job, script, NetworkPolicies), included by `environments/test` | 4 | post-sync smoke test (§17.4); prod adds it with its `batch/Job` whitelist in Phase 9 |
-| `.github/workflows/promote.yml` (`workflow_dispatch`) | 4 | open promotion PRs that copy the tag and digest |
+| `.github/workflows/promote.yml` (`workflow_dispatch`) | 4 (exists) | runs `scripts/promote.sh` and opens the promotion PR that copies tag and digest test → prod; dispatches `manifests-ci` on the PR branch |
+| `scripts/promote.sh` | 4 (exists) | copy tag and digest test → prod; verifies them in GHCR; optional release tag `X.Y.Z` that must resolve to test's digest |
 | `environments/{test,prod}/migration-job.yaml` (PreSync hook) | 9 | migrations before rollout ([ADR-0008](../adr/0008-database-migration-execution.md)) |
 | `docs/runbooks/{backup-restore,rollback,secret-rotation,teardown}.md` | 4/9 | operations |
 
@@ -673,7 +677,7 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [ ] **INF-4.1** `atlas-microservices`: `openapi-publish.yml` (BE-4.1)
 - [x] **INF-4.2** ~~`atlas-staging` live~~ — retired by ADR-0010; test takes the acceptance role
 - [ ] **INF-4.3** PostSync smoke-test Job for test (AppProject: `batch/Job`) — implemented in `apps/smoke-test/base`; open until the first PostSync run passes on test
-- [ ] **INF-4.4** `promote.yml` workflow: open a promotion PR copying the tag and digest test → prod
+- [x] **INF-4.4** `promote.yml` workflow: open a promotion PR copying the tag and digest test → prod — `scripts/promote.sh` + `.github/workflows/promote.yml`, runbook [promotion.md](../runbooks/promotion.md)
 - [ ] **INF-4.5** E2E suite runs against test (Phase 4 exit criterion)
 - [ ] **INF-4.6** Rollback runbook + drill in test (revert promotion, sync, verify)
 - [ ] **INF-4.7** Rendered-manifest diff on `atlas-infra` PRs

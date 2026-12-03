@@ -9,7 +9,7 @@ before it is relied on: Phase 9 requires a tested restore procedure and document
 | [azure-environments.md](azure-environments.md) | available | 3 (test), 9 (prod) | Azure resources per stage ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)): subscription and budgets, `rg-atlas-test` and `rg-atlas`, VNet, NSG, public IP, VM, PostgreSQL, Key Vault, DNS delegation; isolation checks and teardown |
 | [cluster-bootstrap.md](cluster-bootstrap.md) | rehearsed on test 2026-12-02 | 3 | on a VM created by `azure-environments.md`: install pinned k3s, Argo CD, External Secrets Operator and cert-manager; apply that stage's AppProject and Application; change the AppProject; read the post-sync smoke test; rebuild a lost node (the node is stateless). Rehearsed before prod. |
 | `rollback.md` | TODO | 4 | revert a promotion PR and manually sync; when to roll forward instead; checking schema compatibility; drill in test |
-| `promotion.md` | TODO | 4 | promote a tag and digest test → prod, manual sync, post-sync smoke test |
+| [promotion.md](promotion.md) | available, not rehearsed (prod from Phase 9) | 4 | promote test's tags and digests to prod with the `promote` workflow or `scripts/promote.sh`, review, manual sync of `atlas-prod`, verification |
 | `backup-restore.md` | TODO | 9 | PostgreSQL point-in-time restore into a disposable server, logical dump restore from Blob, timing the RTO, quarterly drill log |
 | `secret-rotation.md` | TODO | 9 | rotate database and OIDC credentials in Key Vault, ESO refresh, rolling restart, verification |
 | `teardown.md` | TODO | 3 | pause (deallocate VM, stop PostgreSQL) and full teardown (`az group delete`), plus checking for leftovers: soft-deleted Key Vaults, disks, IPs, budgets |

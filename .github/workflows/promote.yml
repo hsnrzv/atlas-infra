@@ -1,0 +1,104 @@
+# Opens (or updates) the PR that promotes the images running in test to prod (INF-4.4, ADR-0007). The PR copies tag
+# and digest from environments/test into environments/prod via scripts/promote.sh; it needs CODEOWNERS approval, and
+# after the merge an operator syncs atlas-prod by hand (docs/runbooks/promotion.md).
+#
+# One-time repository settings: Settings → Actions → General → Workflow permissions → "Allow GitHub Actions to create
+# and approve pull requests". PRs opened with GITHUB_TOKEN start no workflows, so this workflow dispatches
+# manifests-ci on the PR branch; its check "Render & validate manifests" then reports on the PR's head commit.
+name: promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag X.Y.Z that already points at test's digests (empty: test's main-<sha> tags)"
+        required: false
+        default: ""
+      images:
+        description: "Images to promote, space-separated, e.g. atlas-backend (empty: every prod image)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Open the promotion PR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      BRANCH: promote/prod
+      VERSION: ${{ inputs.version }}
+      IMAGES: ${{ inputs.images }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Copy tag and digest test → prod
+        id: promote
+        run: |
+          set -euo pipefail
+          scripts/promote.sh "$VERSION" | tee "$RUNNER_TEMP/summary.md"
+          git --no-pager diff
+          if git diff --quiet; then
+            echo "::notice::prod already runs these images of test; no PR"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update the PR and validate it
+        if: steps.promote.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          label="${VERSION:-test images}"
+          [[ -z "$IMAGES" ]] || label="$label ($IMAGES)"
+          title="chore(prod): promote $label"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git commit -q -am "$title" -m "Run: $RUN_URL"
+          git push --force origin "$BRANCH"
+
+          cat > "$RUNNER_TEMP/body.md" <<BODY
+          ## Summary
+
+          Promotion test → prod ([run]($RUN_URL), triggered by @$GITHUB_ACTOR; ADR-0007, INF-4.4).
+
+          $(cat "$RUNNER_TEMP/summary.md")
+
+          ## Before merging
+
+          - [ ] test runs exactly these digests and its last PostSync smoke test passed
+          - [ ] e2e against test is green (\`npm run e2e:test-stage\` in \`atlas\`)
+          - [ ] migrations since the current prod image are backward compatible (expand/contract, ADR-0008)
+
+          ## After merging
+
+          Sync \`atlas-prod\` by hand and verify it (docs/runbooks/promotion.md). Rollback: revert this PR and sync again
+          (docs/runbooks/rollback.md).
+          BODY
+
+          number="$(gh pr list --head "$BRANCH" --base main --state open \
+            --json number --jq '.[0].number // empty')"
+          if [[ -n "$number" ]]; then
+            gh pr edit "$number" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          fi
+          gh workflow run manifests-ci.yml --ref "$BRANCH"
