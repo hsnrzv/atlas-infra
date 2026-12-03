@@ -78,7 +78,7 @@ jobs:
           retention-days: 7
 
       - name: Shellcheck scripts
-        run: shellcheck scripts/*.sh local/*.sh bootstrap/*.sh
+        run: shellcheck scripts/*.sh local/*.sh bootstrap/*.sh apps/*/base/*.sh
 
       - name: Validate local compose file
         # Sibling repos are not checked out here; `config` does not need the build contexts.

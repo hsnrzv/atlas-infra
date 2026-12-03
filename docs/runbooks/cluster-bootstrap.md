@@ -115,6 +115,38 @@ kubectl -n atlas-<stage> get certificate,challenges            # Certificate atl
 curl -sI https://test.myatlas.dev | head -1                     # from an allow-listed IP; no certificate error
 ```
 
+## Change the AppProject
+
+Argo CD does not manage the AppProject: the cluster has the copy applied by §2. A PR that adds a resource kind to
+`argocd/projects/atlas-<stage>.yaml` (for example `batch/Job` for the smoke test, INF-4.3) must be applied **before**
+it is merged; otherwise the sync of the new kind fails with "resource … is not permitted in project".
+
+```sh
+git switch <pr-branch>
+kubectl apply -f argocd/projects/atlas-<stage>.yaml
+kubectl -n argocd get appproject atlas-<stage> -o jsonpath='{.spec.namespaceResourceWhitelist}'; echo
+```
+
+Adding a kind is harmless while the Application does not render it yet. If the PR is abandoned, apply the file from
+`main` again.
+
+## Post-sync smoke test (test)
+
+Every sync of `atlas-test` ends with the PostSync hook Job `atlas-smoke-test` (`apps/smoke-test/base`). A failing Job
+fails the sync: the Application shows "Sync failed" and Argo CD retries. The last Job and its log stay until the next
+sync:
+
+```sh
+kubectl -n atlas-test get job atlas-smoke-test
+kubectl -n atlas-test logs job/atlas-smoke-test
+```
+
+The same checks run from an allow-listed workstation (without the in-cluster Service checks):
+
+```sh
+PUBLIC_URL=https://test.myatlas.dev sh apps/smoke-test/base/smoke-test.sh
+```
+
 ## Upgrades
 
 1. Change the pins at the top of `bootstrap/install.sh` in a PR; read the release notes of each component.

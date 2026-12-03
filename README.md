@@ -60,7 +60,7 @@ REQUIRE_KUBECONFORM=1 scripts/validate.sh            # what CI runs: fail if kub
 kubectl kustomize environments/test                  # inspect one rendered environment
 docker compose -f local/compose.yaml config -q       # validate the compose file
 yamllint --strict -c .yamllint.yaml .                # YAML style (CI)
-shellcheck scripts/*.sh local/*.sh bootstrap/*.sh   # shell lint (CI)
+shellcheck scripts/*.sh local/*.sh bootstrap/*.sh apps/*/base/*.sh   # shell lint (CI)
 ```
 
 `scripts/validate.sh` fails on: render errors, images without an explicit tag, any `latest` tag, prod images that are
@@ -76,6 +76,7 @@ apps/
   ingress/base/            Ingress: /api -> atlas-backend, / -> atlas-frontend, TLS secret `atlas-tls`
   namespace-baseline/base/ default-deny ingress NetworkPolicy for every environment namespace
   postgres/base/           test only (ADR-0012): PostgreSQL StatefulSet, Service, NetworkPolicies
+  smoke-test/base/         Argo CD PostSync smoke-test Job + script + NetworkPolicies (test; INF-4.3)
 environments/
   test/ prod/              overlays: Namespace (Pod Security `restricted`), replicas, resources, host, image pins;
                            test also: SecretStore + ExternalSecrets (Key Vault via ESO)

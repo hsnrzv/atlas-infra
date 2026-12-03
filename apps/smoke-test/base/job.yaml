@@ -1,0 +1,75 @@
+# Argo CD PostSync hook (INF-4.3): runs after every successful sync, once all resources are Healthy, so each image
+# bump on test is checked end to end. A failing Job fails the sync operation (Application "Sync failed", automated
+# retries in argocd/applications/atlas-test.yaml re-run it). `BeforeHookCreation` keeps the last Job and its pod log
+# for inspection until the next sync replaces it:
+#   kubectl -n atlas-<stage> logs job/atlas-smoke-test
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: atlas-smoke-test
+  labels:
+    app.kubernetes.io/name: atlas-smoke-test
+    app.kubernetes.io/component: smoke-test
+    app.kubernetes.io/part-of: ikigai-atlas
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  # The script already retries each check; a second pod only covers a lost node or an evicted pod.
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: atlas-smoke-test
+        app.kubernetes.io/component: smoke-test
+        app.kubernetes.io/part-of: ikigai-atlas
+    spec:
+      restartPolicy: Never
+      # Plain HTTP checks only; never talks to the Kubernetes API.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # uid 100 / gid 101 is `curl_user` of the curlimages/curl image. Pod Security Standard `restricted`.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: smoke-test
+          # Tag/digest is set per environment via `images:` in environments/<env>/kustomization.yaml.
+          image: curlimages/curl
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/opt/atlas/smoke-test.sh"]
+          envFrom:
+            - configMapRef:
+                name: atlas-smoke-test-config
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: script
+              mountPath: /opt/atlas
+              readOnly: true
+            # mktemp for response bodies and headers.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: script
+          configMap:
+            name: atlas-smoke-test-script
+            defaultMode: 0555
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

@@ -19,8 +19,7 @@ spec:
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace
-  # Namespaced: exactly the kinds rendered by environments/*. Extend deliberately (e.g. batch/Job for the
-  # migration hook in ADR-0008) in the same PR that needs it.
+  # Namespaced: exactly the kinds rendered by environments/*. Extend deliberately in the same PR that needs it.
   namespaceResourceWhitelist:
     - group: ""
       kind: ConfigMap
@@ -33,6 +32,9 @@ spec:
     # In-cluster PostgreSQL for test (ADR-0012); its PVC comes from volumeClaimTemplates (created by the controller).
     - group: apps
       kind: StatefulSet
+    # PostSync smoke-test hook (INF-4.3); later also the PreSync migration Job (ADR-0008).
+    - group: batch
+      kind: Job
     # Credentials from Key Vault (ADR-0005); ESO, not Argo CD, owns the resulting Secrets.
     - group: external-secrets.io
       kind: SecretStore

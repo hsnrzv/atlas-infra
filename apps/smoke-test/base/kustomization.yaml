@@ -1,0 +1,33 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Post-sync smoke test (INF-4.3): an Argo CD PostSync hook Job that checks the frontend and backend Services, TLS and
+# routing through the Ingress, and that the backend reaches its token issuer. The checks are in smoke-test.sh, which
+# also runs from an allow-listed workstation. Needs `batch/Job` in the stage's AppProject.
+resources:
+  - job.yaml
+  - networkpolicy.yaml
+
+configMapGenerator:
+  # The name hash suffix makes Argo CD replace the ConfigMap, and the next hook Job use it, when the script changes.
+  - name: atlas-smoke-test-script
+    files:
+      - smoke-test.sh
+    options:
+      labels:
+        app.kubernetes.io/name: atlas-smoke-test
+        app.kubernetes.io/component: smoke-test
+        app.kubernetes.io/part-of: ikigai-atlas
+  # Overlays merge their public URL (behavior: merge); it must match the host in their Ingress patch.
+  - name: atlas-smoke-test-config
+    options:
+      labels:
+        app.kubernetes.io/name: atlas-smoke-test
+        app.kubernetes.io/component: smoke-test
+        app.kubernetes.io/part-of: ikigai-atlas
+    literals:
+      - PUBLIC_URL=https://myatlas.dev
+      # In-cluster Traefik Service: the stage's own public address is behind the NSG allow-list.
+      - INGRESS_CONNECT_TO=traefik.kube-system.svc.cluster.local:443
+      - FRONTEND_URL=http://atlas-frontend:8080
+      - BACKEND_URL=http://atlas-backend:8080

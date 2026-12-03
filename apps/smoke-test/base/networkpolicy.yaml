@@ -1,0 +1,89 @@
+# The backend and frontend accept traffic only from the ingress controller (apps/*/base/networkpolicy.yaml). These
+# additive policies let the smoke-test pod reach their Services directly, and limit the pod itself to DNS, those two
+# workloads and the ingress controller.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: atlas-backend-allow-smoke-test
+  labels:
+    app.kubernetes.io/name: atlas-smoke-test
+    app.kubernetes.io/component: smoke-test
+    app.kubernetes.io/part-of: ikigai-atlas
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: atlas-backend
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: atlas-smoke-test
+      ports:
+        - port: http
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: atlas-frontend-allow-smoke-test
+  labels:
+    app.kubernetes.io/name: atlas-smoke-test
+    app.kubernetes.io/component: smoke-test
+    app.kubernetes.io/part-of: ikigai-atlas
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: atlas-frontend
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: atlas-smoke-test
+      ports:
+        - port: http
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: atlas-smoke-test-restrict-egress
+  labels:
+    app.kubernetes.io/name: atlas-smoke-test
+    app.kubernetes.io/component: smoke-test
+    app.kubernetes.io/part-of: ikigai-atlas
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: atlas-smoke-test
+  policyTypes: ["Egress"]
+  egress:
+    # DNS (cluster DNS service and node-local resolvers).
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: atlas-backend
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: atlas-frontend
+      ports:
+        - port: 8080
+          protocol: TCP
+    # Traefik bundled with k3s (ADR-0003), selected by namespace like in apps/*/base/networkpolicy.yaml: Service port
+    # 443, container port 8443 (`websecure`). Policies match the pod port after the Service translation; 443 is
+    # listed as well in case a chart version listens on it directly.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 8443
+          protocol: TCP
+        - port: 443
+          protocol: TCP
