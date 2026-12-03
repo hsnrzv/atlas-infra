@@ -75,6 +75,7 @@ global; if one is taken, change the suffix and use the new name everywhere.
 | 11 | Log Analytics `log-atlas-test-gwc-001` (optional) | daily cap 0.1 GB, retention 30 days |
 | 12 | Lock (optional) | **not on `rg-atlas-test`**: a `CanNotDelete` lock is inherited by the record sets of a DNS zone in its scope and stops cert-manager from deleting its `_acme-challenge` TXT records (found 2026-12-02). Lock single resources instead, e.g. `pip-atlas-vm-test-gwc-001` (DNS points to its IP) |
 | 13 | Entra External ID **external tenant** "Atlas Test" | Entra admin center → *Manage tenants* → *Create* → **External**; domain name must be globally unique (`<name>.onmicrosoft.com`); location Europe/Germany; subscription link to `rg-atlas-test` (free up to 50,000 MAU). Switch to the tenant, then *App registrations* → `atlas-api-test` (single tenant, no redirect URI) → *Expose an API*: Application ID URI `api://<client-id>`, scope `access_as_user` (admins only). The test overlay sets issuer `https://<tenant-id>.ciamlogin.com/<tenant-id>/v2.0` and audience `<client-id>` (backend ADR-0005, R-2). Prod gets its own tenant in Phase 9 |
+| 14 | App registration `atlas-e2e-test` in "Atlas Test" (backend R-2) | Confidential client for e2e tests and the authenticated smoke check; no user sign-in. First, in `atlas-api-test`: *Manifest* → `"requestedAccessTokenVersion": 2` (v2 tokens carry the `ciamlogin.com/…/v2.0` issuer and the client ID as audience, which the backend expects); *App roles* → *Create*: display name `E2E test`, allowed member types **Applications**, value `Atlas.E2E`. Then *App registrations* → *New*: `atlas-e2e-test`, single tenant, no redirect URI; *API permissions* → *Add* → *APIs my organization uses* → `atlas-api-test` → *Application permissions* → `Atlas.E2E` → *Grant admin consent*; *Certificates & secrets* → client secret, expiry **90 days**. Keep the client ID and secret in your password manager only, never in GitHub (runners cannot reach test). Check: `scripts/test-token.sh` prints a token. The token's `sub` is the client's service principal, so every e2e run is the same Atlas user |
 
 After step 9, create the only secret of the test database from your machine (your IP must be in the vault's
 firewall). The ExternalSecrets in `environments/test/externalsecrets.yaml` turn it into the Secrets `atlas-postgres`
@@ -127,6 +128,18 @@ Check the issuer of step 13 (the `issuer` value must equal the configured issuer
 ```sh
 curl -s https://<tenant-id>.ciamlogin.com/<tenant-id>/v2.0/.well-known/openid-configuration | jq -r .issuer,.jwks_uri
 ```
+
+Get an e2e access token (step 14) and use it for the authenticated smoke check:
+
+```sh
+export ATLAS_E2E_CLIENT_ID=<client ID of atlas-e2e-test>      # secret: prompted, or ATLAS_E2E_CLIENT_SECRET
+ATLAS_TOKEN="$(scripts/test-token.sh)"
+PUBLIC_URL=https://test.myatlas.dev ATLAS_TOKEN="$ATLAS_TOKEN" apps/smoke-test/base/smoke-test.sh   # last check: 200
+```
+
+`AADSTS7000215` means a wrong or expired secret: create a new one (step 14) and delete the old one. A token whose
+issuer is `sts.windows.net` means `atlas-api-test` still issues v1 tokens (manifest, step 14). Tokens live about an
+hour; the secret expires after 90 days.
 
 Cluster: run [cluster-bootstrap.md](cluster-bootstrap.md) on `vm-atlas-test-gwc-001`. It applies the test AppProject;
 apply the test Application once the Key Vault secret `atlas-postgres-password` exists (the Application brings
