@@ -10,8 +10,10 @@
   The subscription was upgraded to pay-as-you-go, the B-series vCPU quotas were raised (§1), and the test VM was
   created as Standard_B2ls_v2 because B2als_v2 was not offered. The Key Vault exists (§2 step 9). On 2026-12-02 the
   zones `myatlas.dev` and `test.myatlas.dev` were created and delegated (§3.1, §3.2), the name servers were switched
-  at IONOS, the identity was checked from the VM (§4), and Let's Encrypt issued the test certificate. PostgreSQL waits for region access (§1 item 6).
-- Subnet names are the same in both VNets (`snet-atlas-vm`, `snet-atlas-psql`); the VNet name carries the stage.
+  at IONOS, the identity was checked from the VM (§4), and Let's Encrypt issued the test certificate. Flexible Server
+  B1ms was not offered in any region, so test runs PostgreSQL in k3s ([ADR-0012](../adr/0012-self-managed-postgresql-for-test.md), step 8).
+- Subnet names are the same in both VNets (`snet-atlas-vm`, `snet-atlas-psql`); the VNet name carries the stage. In
+  the test VNet, `snet-atlas-psql` stays unused since ADR-0012 (it costs nothing).
 
 ## Prerequisites
 
@@ -53,7 +55,8 @@ global; if one is taken, change the suffix and use the new name everywhere.
    Central'", open **Help + support → Create a support request**, issue type *Service and subscription limits
    (quotas)*, quota type *Azure Database for PostgreSQL Flexible Server*, and request **region access** for Germany
    West Central (Burstable, 2 vCores). The Basic support plan covers quota requests; approval can take up to a few
-   business days. Do not pick another region: VNet integration needs the server in the VNet's region.
+   business days. Do not pick another region: VNet integration needs the server in the VNet's region. Since
+   ADR-0012 this matters for prod only (Phase 9).
 
 ## 2. Test environment (`rg-atlas-test`, now)
 
@@ -66,41 +69,46 @@ global; if one is taken, change the suffix and use the new name everywhere.
 | 5 | Public IP `pip-atlas-vm-test-gwc-001` | SKU Standard, static, IPv4 |
 | 6 | Managed identity `id-atlas-test-gwc-001` | user-assigned |
 | 7 | VM `vm-atlas-test-gwc-001` | **Standard_B2ls_v2** (B2als_v2 was not offered to the subscription, ADR-0011 §2); Ubuntu Server 24.04 LTS x64 Gen2; Trusted launch with secure boot and vTPM; SSH key authentication (Ed25519); public inbound ports "None"; OS disk **Premium SSD P6 (64 GiB)**, the free disk quota; NIC in `snet-atlas-vm` with `pip-atlas-vm-test-gwc-001`; NIC NSG "None" (the subnet NSG applies); identity `id-atlas-test-gwc-001`; boot diagnostics with a managed storage account; auto-shutdown off |
-| 8 | PostgreSQL Flexible Server `psql-atlas-test-gwc-001` | PostgreSQL 18; **Burstable B1ms** (the free quota); storage 32 GiB, auto-grow **off**; high availability off; backup retention 7 days, locally redundant; networking **private access (VNet integration)** in `snet-atlas-psql`; private DNS zone `atlas-test.private.postgres.database.azure.com`, linked to the test VNet only; admin login `atlasadmin` with a generated password, stored in the Key Vault (step 9) |
-| 9 | Key Vault `kv-atlas-test-gwc-001` | Standard; **Azure RBAC** permission model; soft delete 7 days; purge protection off (test can be torn down); public access only from `<owner-ip>`, or disabled once ESO works; roles: you get *Key Vault Secrets Officer*, `id-atlas-test-gwc-001` gets *Key Vault Secrets User* |
+| 8 | PostgreSQL | **No Azure resource** ([ADR-0012](../adr/0012-self-managed-postgresql-for-test.md)): PostgreSQL 18 runs as the StatefulSet `atlas-postgres` in the namespace `atlas-test` (`apps/postgres/base`), with a 5 GiB `local-path` volume on the VM disk. Test data is disposable. Only the Key Vault secret `atlas-postgres-password` is created by hand (below) |
+| 9 | Key Vault `kv-atlas-test-gwc-001` | Standard; **Azure RBAC** permission model; soft delete 7 days; purge protection off (test can be torn down); networking: selected networks = the VNet subnet `snet-atlas-vm` (adds the service endpoint `Microsoft.KeyVault`; ESO's traffic leaves through the node) plus `<owner-ip>` for the portal and CLI; roles: you get *Key Vault Secrets Officer*, `id-atlas-test-gwc-001` gets *Key Vault Secrets User* |
 | 10 | Public DNS: child zone `test.myatlas.dev` | create the parent zone first (§3.1); create this zone in `rg-atlas-test` and tick "This zone is a child of an existing zone already hosted in Azure DNS" (parent `myatlas.dev`), which writes the delegation (§3.2); `A` record `@` → `4.182.189.91` (`pip-atlas-vm-test-gwc-001`), TTL 1 hour; give `id-atlas-test-gwc-001` the role *DNS Zone Contributor* on **this zone only**, for cert-manager DNS-01 |
 | 11 | Log Analytics `log-atlas-test-gwc-001` (optional) | daily cap 0.1 GB, retention 30 days |
 | 12 | Lock (optional) | **not on `rg-atlas-test`**: a `CanNotDelete` lock is inherited by the record sets of a DNS zone in its scope and stops cert-manager from deleting its `_acme-challenge` TXT records (found 2026-12-02). Lock single resources instead, e.g. `pip-atlas-vm-test-gwc-001` (DNS points to its IP) |
 
-After step 8, create the database and the application login from the VM. The server is reachable only inside the
-VNet. Use `az vm run-command invoke` or SSH, and install a client that matches the server version (Ubuntu 24.04
-ships only version 16):
+After step 9, create the only secret of the test database from your machine (your IP must be in the vault's
+firewall). The ExternalSecrets in `environments/test/externalsecrets.yaml` turn it into the Secrets `atlas-postgres`
+(PostgreSQL) and `atlas-backend-db` (backend: URL `jdbc:postgresql://atlas-postgres:5432/atlas`, user `atlas`):
 
 ```sh
-sudo apt-get install -y postgresql-common
-sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-sudo apt-get install -y postgresql-client-18
-psql "host=psql-atlas-test-gwc-001.postgres.database.azure.com port=5432 dbname=postgres user=atlasadmin sslmode=require"
+az keyvault secret set --vault-name kv-atlas-test-gwc-001 --name atlas-postgres-password \
+  --value "$(openssl rand -base64 33 | tr -d '/+=' | cut -c1-40)" --output none
+az role assignment list --scope "$(az keyvault show -n kv-atlas-test-gwc-001 --query id -o tsv)" \
+  --query "[].{who:principalName, role:roleDefinitionName}" -o table   # id-atlas-test-gwc-001: Key Vault Secrets User
 ```
 
-The admin login is not a superuser: it may set another role as a database owner only after granting that role to
-itself.
+After the Application synced, check on the VM:
 
-```sql
-CREATE ROLE atlas_test LOGIN PASSWORD '<generated>' CONNECTION LIMIT 20;
-GRANT atlas_test TO atlasadmin;
-CREATE DATABASE atlas_test OWNER atlas_test;
-REVOKE ALL ON DATABASE atlas_test FROM PUBLIC;
+```sh
+kubectl -n atlas-test get secretstore,externalsecret      # Valid / SecretSynced, Ready True
+kubectl -n atlas-test get pods,pvc                        # atlas-postgres-0 Running, PVC data-atlas-postgres-0 Bound
+kubectl -n atlas-test exec atlas-postgres-0 -- psql -U atlas -d atlas -c '\dn'   # schema atlas after Flyway ran
 ```
 
-Store the values of the `atlas-backend-db` Secret (`SPRING_DATASOURCE_URL`
-`jdbc:postgresql://psql-atlas-test-gwc-001.postgres.database.azure.com:5432/atlas_test?sslmode=require`, username and
-password) in `kv-atlas-test-gwc-001` ([ADR-0005](../adr/0005-secrets-management.md)) as the secrets
-`atlas-backend-db-url`, `atlas-backend-db-username` and `atlas-backend-db-password`. The server admin password is
-`psql-admin-password`; nothing in the cluster reads it.
+Rotate the password: set a new value in Key Vault; ESO refreshes both Secrets within the hour (or annotate the
+ExternalSecrets with `force-sync=$(date +%s)`). PostgreSQL reads `POSTGRES_PASSWORD` only when it initialises an empty
+volume, so also change the role and restart the backend:
+
+```sh
+kubectl -n atlas-test exec -it atlas-postgres-0 -- psql -U atlas -d atlas -c '\password atlas'
+kubectl -n atlas-test rollout restart deployment/atlas-backend
+```
+
+Reset the test data: `kubectl -n atlas-test delete statefulset atlas-postgres && kubectl -n atlas-test delete pvc
+data-atlas-postgres-0`; Argo CD recreates the StatefulSet with an empty volume and Flyway recreates the schema.
 
 Cluster: run [cluster-bootstrap.md](cluster-bootstrap.md) on `vm-atlas-test-gwc-001`. It applies the test AppProject;
-apply the test Application once the database, secrets and TLS exist. Apply **only** the test pair:
+apply the test Application once the Key Vault secret `atlas-postgres-password` exists (the Application brings
+the database, ESO objects and certificate). Apply **only** the test pair:
 
 ```sh
 kubectl apply -f argocd/projects/atlas-test.yaml -f argocd/applications/atlas-test.yaml
@@ -196,6 +204,5 @@ kubectl apply -f argocd/projects/atlas-prod.yaml -f argocd/applications/atlas-pr
 
 - Test: `az group delete --name rg-atlas-test` (remove the resource locks first). Afterwards, purge the soft-deleted vault
   (`az keyvault purge --name kv-atlas-test-gwc-001`) and delete the `test` NS record in `myatlas.dev`.
-- Pause test: deallocate the VM (`az vm deallocate`) and stop the server (`az postgres flexible-server stop`; it starts
-  again automatically after seven days).
+- Pause test: deallocate the VM (`az vm deallocate`). The in-cluster database keeps its data on the OS disk.
 - Prod is never torn down with a single command: the resource locks block it, and its data needs a final dump first.

@@ -97,7 +97,7 @@
 | Environment | Purpose (§15.1) | Runs on | Namespace | Database | Sync | Exposure |
 |---|---|---|---|---|---|---|
 | `local` | development; the only stage with demo data (backend profile `local`) | Docker Compose (`local/compose.yaml`, `local/stack.sh`) or the sibling repos' dev servers | — | `postgres:18.6-alpine` container, password `atlas` (local only) | — | `127.0.0.1` only |
-| `test` | integration of every `main` commit, E2E acceptance (Phase 4 exit), release candidates | k3s on `vm-atlas-test-gwc-001` (Standard_B2ls_v2) in `rg-atlas-test` ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)) | `atlas-test` | `psql-atlas-test-gwc-001` (B1ms, free quota), database `atlas_test` | Argo CD automated (prune + self-heal) | allow-listed IPs until Phase 9 |
+| `test` | integration of every `main` commit, E2E acceptance (Phase 4 exit), release candidates | k3s on `vm-atlas-test-gwc-001` (Standard_B2ls_v2) in `rg-atlas-test` ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)) | `atlas-test` | StatefulSet `atlas-postgres` in k3s, database `atlas`, disposable ([ADR-0012](../adr/0012-self-managed-postgresql-for-test.md)) | Argo CD automated (prune + self-heal) | allow-listed IPs until Phase 9 |
 | `prod` | user data | k3s on `vm-atlas-prod-gwc-001` (Standard_B2as_v2) in `rg-atlas`, from Phase 9 | `atlas-prod` | `psql-atlas-prod-gwc-001` (B2s, 35-day PITR), database `atlas_prod` | Argo CD manual | public HTTPS, authentication required |
 
 - Three stages since 2026-11-30 ([ADR-0010](../adr/0010-three-stages-local-test-prod.md)); `dev` and `staging` are
@@ -119,8 +119,8 @@ flowchart LR
     subgraph vmt["vm-atlas-test-gwc-001: k3s, B2ls_v2"]
       ing["Traefik Ingress"] --> fe_t["atlas-test: frontend"] & be_t["atlas-test: backend"]
       argo_t["Argo CD (test)"]
+      be_t --> pg_t[("atlas-test: postgres<br/>StatefulSet, ADR-0012")]
     end
-    be_t --> pg_t[("psql-atlas-test-gwc-001<br/>B1ms, atlas_test")]
     kv_t["kv-atlas-test-gwc-001"] -.->|External Secrets| vmt
   end
   subgraph rgp["rg-atlas (Phase 9)"]
@@ -145,12 +145,12 @@ flowchart LR
 | Ingress controller + TLS | Traefik bundled with k3s; cert-manager (v1.21.3) with ACME DNS-01 | Ingress manifests written; controller and issuer Proposed | [§ TLS and ingress](#tls-and-ingress) |
 | Frontend serving | nginx-unprivileged container behind the same Ingress | manifests written | [ADR-0006](../adr/0006-frontend-hosting.md) |
 | Backend | Spring Boot container | manifests written | — |
-| PostgreSQL | Azure Database for PostgreSQL Flexible Server, PostgreSQL 18, private access: test B1ms (free quota in year 1, `atlas_test`), prod B2s (`atlas_prod`, Phase 9); no `apps/postgres/` | Accepted; not created | [ADR-0004](../adr/0004-database-hosting.md), [ADR-0011](../adr/0011-separate-test-and-prod-environments.md) |
+| PostgreSQL | Azure Database for PostgreSQL Flexible Server, PostgreSQL 18, private access: prod B2s (`atlas_prod`, Phase 9); test runs PostgreSQL 18 in k3s (`apps/postgres/base`) because B1ms was not offered | Accepted; prod not created, test in k3s | [ADR-0004](../adr/0004-database-hosting.md), [ADR-0011](../adr/0011-separate-test-and-prod-environments.md), [ADR-0012](../adr/0012-self-managed-postgresql-for-test.md) |
 | Secret management | External Secrets Operator (v2.15.0) + Azure Key Vault | Proposed; Secret names and keys fixed | [ADR-0005](../adr/0005-secrets-management.md) |
 | Container registry | GHCR | Proposed; sibling workflows build but do not push | [ADR-0007](../adr/0007-image-publishing-and-promotion.md) |
 | Blob storage | General Purpose v2, Cool tier, for weekly prod `pg_dump` | Proposed (Phase 9) | [ADR-0004](../adr/0004-database-hosting.md) |
 | Metrics/logging | stdout JSON logs + `kubectl logs`/`kubectl top`; Azure Monitor platform metrics and a few alerts; optional Log Analytics within the 5 GB free quota | Proposed | [§ Observability](#observability-at-minimal-cost) |
-| DNS | Azure DNS public zone (records, DNS-01) + Private DNS zone (PostgreSQL private access), ≈ 0.45 €/month each | Accepted; domain `myatlas.dev` (IONOS) | [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
+| DNS | Azure DNS public zone (records, DNS-01) + Private DNS zone (prod PostgreSQL private access), ≈ 0.45 €/month each | Accepted; domain `myatlas.dev` (IONOS) | [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
 | Identity provider | Microsoft Entra External ID (external tenant, free up to 50,000 MAU, sign-up disabled) | Accepted; not created (Phase 4–9) | `atlas-microservices` ADR-0005, [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
 
 ## GitOps structure
@@ -159,7 +159,7 @@ Packaging is **Kustomize**, rendered by `kubectl kustomize`, with no Helm charts
 ([ADR-0002](../adr/0002-gitops-argocd-kustomize-separate-infra-repo.md)). The §15.4 recommendation is implemented with
 two deliberate refinements:
 - bases live in `apps/<component>/base/` instead of a top-level `base/`;
-- there is no `apps/postgres/` because the database is managed.
+- `apps/postgres/` exists for test only; prod's database is managed ([ADR-0012](../adr/0012-self-managed-postgresql-for-test.md)).
 
 ```text
 apps/
@@ -601,7 +601,7 @@ Later phases:
 | # | Decision | Recommended default | Main trade-off | Record |
 |---|---|---|---|---|
 | §21.2 | Kubernetes platform | **Decided 2026-11-12, changed 2026-11-30 ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)):** k3s, one VM per stage: test Standard_B2ls_v2, prod Standard_B2as_v2 (Phase 9). Test ≈ 36 → 64 €/month, prod ≈ 117 → 127 €/month (free year → after). | Lowest cost with Argo CD and full isolation of prod, but no control-plane SLA and two clusters to upgrade. AKS Free + Standard ≈ 725 €/month. | [ADR-0003](../adr/0003-kubernetes-platform.md) |
-| §21.3 | Database hosting | **Decided 2026-11-12, changed 2026-11-30 ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)):** Flexible Server, PostgreSQL 18, private access: test B1ms on the free quota, prod B2s (56.13 €/month) | managed PITR backups vs a stateful node and our own backups if self-hosted | [ADR-0004](../adr/0004-database-hosting.md) |
+| §21.3 | Database hosting | **Decided 2026-11-12, changed 2026-11-30 ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)):** Flexible Server, PostgreSQL 18, private access, prod B2s (56.13 €/month); **changed 2026-12-02 ([ADR-0012](../adr/0012-self-managed-postgresql-for-test.md)):** test runs PostgreSQL in k3s (B1ms was not offered) | managed PITR backups vs a stateful node and our own backups if self-hosted | [ADR-0004](../adr/0004-database-hosting.md) |
 | §21.4 | Frontend hosting | nginx container behind the same Ingress; Argo CD deploys it like the backend | Simplest GitOps and same-origin `/api` (no CORS), vs a static host's CDN and zero server cost but a second deployment path outside Argo CD | [ADR-0006](../adr/0006-frontend-hosting.md) |
 | §21.10 | Production secrets | Key Vault + External Secrets Operator; workload identity, with VM managed identity as fallback | Rotation without commits and audit, vs an extra operator. SOPS/Sealed Secrets keep ciphertext in Git and tie it to cluster keys. | [ADR-0005](../adr/0005-secrets-management.md) |
 | §21.11 | Backup/restore | PITR 35 days (prod server); weekly prod `pg_dump` to Blob Cool, 12 weeks; RPO ≤ 5 min, RTO ≤ 4 h target; quarterly drill | Near-zero extra cost; no HA (Burstable), so restore is the recovery path | [§ Backup](#backup-restore-rporto) |
@@ -654,13 +654,14 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [ ] **INF-3.1** Azure free account (then pay-as-you-go upgrade within 30 days), subscription budget, anomaly alerts,
       `rg-atlas-test` with tags and budget 40 € (before any other resource;
       [runbooks/azure-environments.md](../runbooks/azure-environments.md))
-- [ ] **INF-3.2** Public DNS zone `myatlas.dev` in `rg-atlas`, child zone `test.myatlas.dev` in `rg-atlas-test` (NS delegation);
-      Private DNS zone for the test PostgreSQL server
+- [x] **INF-3.2** Public DNS zone `myatlas.dev` in `rg-atlas`, child zone `test.myatlas.dev` in `rg-atlas-test` (NS delegation);
+      no private DNS zone for test since ADR-0012
 - [x] **INF-3.3** Test network (`vnet-atlas-test-gwc-001`, NSG allow-list, public IP) and `vm-atlas-test-gwc-001`
       (B2ls_v2); cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager)
-- [ ] **INF-3.4** `psql-atlas-test-gwc-001` (B1ms, free quota; database `atlas_test` + login; private access)
-- [ ] **INF-3.5** Key Vault (test) + `atlas-test-secrets` Application (SecretStore, ExternalSecrets); AppProject whitelist
-      update
+- [ ] **INF-3.4** Test database: PostgreSQL 18 StatefulSet in k3s (`apps/postgres/base`, disposable data;
+      [ADR-0012](../adr/0012-self-managed-postgresql-for-test.md), Flexible Server B1ms was not offered in any region)
+- [ ] **INF-3.5** Key Vault (test) + SecretStore and ExternalSecrets (`atlas-postgres`, `atlas-backend-db`, inside the
+      `atlas-test` Application for now); AppProject whitelist update
 - [x] **INF-3.6** TLS: ClusterIssuer (DNS-01, created by the bootstrap) + `atlas-tls` for test; `ingressClassName` set; access limited by the test NSG
       (test has its own public IP since ADR-0011, so no Ingress IP allow-list)
 - [ ] **INF-3.7** Apply the AppProject `atlas-test` and the Application `atlas-test` on the test cluster; first automated sync; verify probes and NetworkPolicies on the real

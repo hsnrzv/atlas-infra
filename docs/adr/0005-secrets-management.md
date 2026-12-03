@@ -1,8 +1,14 @@
 # ADR-0005: Production secrets — External Secrets Operator + Azure Key Vault (workload identity)
 
-- Status: Proposed
+- Status: Accepted (2026-12-02) with the `ManagedIdentity` fallback of decision 3 on the k3s VMs; workload identity
+  remains the upgrade path
 - Date: 2026-11-12
-- Deciders: Repository owner (@hsnrzv) — decision pending; platform engineering (recommendation)
+- Deciders: Repository owner (@hsnrzv); platform engineering (recommendation)
+- Implemented on test (2026-12-02, [ADR-0012](0012-self-managed-postgresql-for-test.md)): ESO 2.15.0 from the
+  bootstrap; `SecretStore` `azure-key-vault` without `identityId` (the VM has one user-assigned identity, so no ID is
+  committed); ExternalSecrets `atlas-postgres` and `atlas-backend-db` from the Key Vault secret
+  `atlas-postgres-password`; for now inside the `atlas-test` Application (the separate secrets Application follows
+  with the migration Job).
 - Note from [ADR-0011](0011-separate-test-and-prod-environments.md) (2026-11-30): the vaults are `kv-atlas-test-gwc-001` and `kv-atlas-prod-gwc-001`, one per
   resource group, each readable only by its own VM identity (`id-atlas-<stage>-gwc-001`).
 
@@ -19,7 +25,7 @@ else and be rotated without a code change.
 
 ## Decision
 
-Recommended default (awaiting owner approval):
+Recommended default (accepted 2026-12-02; vault names per ADR-0011):
 
 1. **Azure Key Vault (Standard)** is the source of truth for secret values — one vault per environment group
    (`kv-atlas-nonprod`, `kv-atlas-prod`), RBAC authorisation, soft-delete and purge protection on prod.

@@ -75,8 +75,10 @@ apps/
   frontend/base/           Deployment, Service, NetworkPolicies
   ingress/base/            Ingress: /api -> atlas-backend, / -> atlas-frontend, TLS secret `atlas-tls`
   namespace-baseline/base/ default-deny ingress NetworkPolicy for every environment namespace
+  postgres/base/           test only (ADR-0012): PostgreSQL StatefulSet, Service, NetworkPolicies
 environments/
-  test/ prod/              overlays: Namespace (Pod Security `restricted`), replicas, resources, host, image pins
+  test/ prod/              overlays: Namespace (Pod Security `restricted`), replicas, resources, host, image pins;
+                           test also: SecretStore + ExternalSecrets (Key Vault via ESO)
 argocd/
   projects/atlas-<stage>.yaml  AppProject per cluster: this repo only, one namespace, whitelisted kinds
   applications/            atlas-test (automated sync) and atlas-prod (manual sync)
@@ -91,9 +93,10 @@ docs/
   adr/                     architecture decision records
 ```
 
-There is intentionally no `apps/postgres/`: production PostgreSQL is assumed to be a managed service
-(Azure Database for PostgreSQL Flexible Server, [ADR-0004](docs/adr/0004-database-hosting.md), Proposed). A
-self-hosted database would only be added there together with a tested backup/restore runbook.
+Prod PostgreSQL is a managed service (Azure Database for PostgreSQL Flexible Server,
+[ADR-0004](docs/adr/0004-database-hosting.md)). `apps/postgres/` exists for **test only**
+([ADR-0012](docs/adr/0012-self-managed-postgresql-for-test.md)): disposable data, no backups; `environments/prod` must
+never include it.
 
 ## Stages
 
@@ -105,7 +108,7 @@ sizes. Setup: [docs/runbooks/azure-environments.md](docs/runbooks/azure-environm
 | Stage | Where | Namespace | Argo CD sync | Replicas (backend/frontend) | Demo data |
 |---|---|---|---|---|---|
 | `local` | developer machine: Docker Compose (`local/stack.sh up`) or the sibling repos' own dev servers | — | — | 1/1 | yes (backend profile `local`) |
-| `test` | `rg-atlas-test`: k3s VM B2ls_v2, PostgreSQL B1ms | `atlas-test` | automated, prune + self-heal | 1/1 | no |
+| `test` | `rg-atlas-test`: k3s VM B2ls_v2, PostgreSQL in k3s (ADR-0012) | `atlas-test` | automated, prune + self-heal | 1/1 | no |
 | `prod` | `rg-atlas` (from Phase 9): k3s VM B2as_v2, PostgreSQL B2s | `atlas-prod` | manual | 2/2 (+ PodDisruptionBudgets) | no |
 
 Each cluster applies only its own AppProject (`argocd/projects/atlas-<stage>.yaml`) and Application, so the test
@@ -125,13 +128,15 @@ Production is never deployed because a feature branch merged. Full details:
 
 No Secret is committed to this repository (enforced by `scripts/validate.sh`). The manifests reference:
 
-| Secret | Namespace | Keys | Consumer | Source (Proposed, [ADR-0005](docs/adr/0005-secrets-management.md)) |
+| Secret | Namespace | Keys | Consumer | Source ([ADR-0005](docs/adr/0005-secrets-management.md)) |
 |---|---|---|---|---|
 | `atlas-backend-db` | each `atlas-<env>` | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | backend Deployment | External Secrets Operator ← Azure Key Vault |
-| `atlas-tls` | each `atlas-<env>` | `tls.crt`, `tls.key` | Ingress | cert-manager (Proposed) or manual import |
+| `atlas-postgres` | `atlas-test` only | `POSTGRES_PASSWORD` | in-cluster PostgreSQL ([ADR-0012](docs/adr/0012-self-managed-postgresql-for-test.md)) | ESO ← Key Vault secret `atlas-postgres-password` (same value as the backend password) |
+| `atlas-tls` | each `atlas-<env>` | `tls.crt`, `tls.key` | Ingress | cert-manager (ClusterIssuer `letsencrypt`, DNS-01) |
 
-Until the secret-management decision is implemented, the backend pods will not start in a cluster (missing
-`atlas-backend-db`), which is intentional: there is no fallback to committed credentials.
+Test: `environments/test/secretstore.yaml` and `externalsecrets.yaml` (ESO reads `kv-atlas-test-gwc-001` with the VM's
+managed identity). Prod gets its own SecretStore and ExternalSecret for the managed server in Phase 9. Without the
+Secret the backend pods do not start, which is intentional: there is no fallback to committed credentials.
 
 ## Links
 

@@ -6,6 +6,8 @@
 - Amended by [ADR-0010](0010-three-stages-local-test-prod.md) (2026-11-30): one Flexible Server holds the databases `atlas_test` and `atlas_prod` (separate logins); a separate prod server is the upgrade path.
 - Amended by [ADR-0011](0011-separate-test-and-prod-environments.md) (2026-11-30): two servers with private access: `psql-atlas-test-gwc-001` (B1ms, free
   quota in year 1, database `atlas_test`) and `psql-atlas-prod-gwc-001` (B2s, 35-day PITR, database `atlas_prod`).
+- Amended by [ADR-0012](0012-self-managed-postgresql-for-test.md) (2026-12-02): B1ms was not offered in any region, so
+  **test** runs PostgreSQL as a StatefulSet in k3s (`apps/postgres/base`, disposable data). Prod stays on Flexible Server.
 
 ## Context
 

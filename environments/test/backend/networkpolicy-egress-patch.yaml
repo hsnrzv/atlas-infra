@@ -1,0 +1,7 @@
+# Test runs PostgreSQL in the cluster (ADR-0012): narrow the backend's database egress to the atlas-postgres pods.
+- op: add
+  path: /spec/egress/1/to
+  value:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: atlas-postgres
