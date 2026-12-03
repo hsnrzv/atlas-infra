@@ -525,7 +525,7 @@ when they are introduced.
 | Validate manifests in CI | `scripts/validate.sh`: render every overlay, image policy, no Secrets, kubeconform `-strict` against Kubernetes 1.37 schemas and pinned CRD schemas for Argo CD | now (`manifests-ci`) |
 | Container health checks and startup ordering | Compose `depends_on: condition: service_healthy` (postgres → backend → edge), container healthchecks, and the sibling container-workflow smoke tests. In clusters: probes and Argo CD waves and hooks. | now (local, CI); Phase 3+ (cluster) |
 | Scan containers and dependencies | dependency review now; image scan with publishing | now / Phase 2–3 |
-| Smoke test after Argo CD sync (test, prod) | PostSync hook Job (`apps/smoke-test/base/smoke-test.sh`): `GET /healthz` through the frontend Service; backend readiness through the backend Service; through the Ingress with TLS: `GET /` with CSP, `GET /api/v1/profile` 401 problem JSON without a token and with a forged token (the backend reaches its issuer); optional 200 with `ATLAS_TOKEN` | Phase 4 (test implemented 2026-12-04) |
+| Smoke test after Argo CD sync (test, prod) | PostSync hook Job (`apps/smoke-test/base/smoke-test.sh`): `GET /healthz` through the frontend Service; backend readiness through the backend Service; through the Ingress with TLS: `GET /` with CSP, `GET /api/v1/profile` 401 problem JSON without a token and with a forged token (the backend reaches its issuer); optional 200 with `ATLAS_TOKEN` | Phase 4 (test: passing since 2026-12-03) |
 | Backup restoration in a disposable environment | PITR into a new server, smoke test, delete; timings recorded | Phase 9, then quarterly |
 | Rollback and migration compatibility | Revert-and-sync drill in test; backend CI test running the previous release against the new schema | Phase 4 (drill), before Phase 9 (CI test) |
 
@@ -676,7 +676,7 @@ IDs are stable for cross-referencing; the order and gates are in the
 
 - [ ] **INF-4.1** `atlas-microservices`: `openapi-publish.yml` (BE-4.1)
 - [x] **INF-4.2** ~~`atlas-staging` live~~ — retired by ADR-0010; test takes the acceptance role
-- [ ] **INF-4.3** PostSync smoke-test Job for test (AppProject: `batch/Job`) — implemented in `apps/smoke-test/base`; open until the first PostSync run passes on test
+- [x] **INF-4.3** PostSync smoke-test Job for test (AppProject: `batch/Job`) — `apps/smoke-test/base`; first PostSync run passed on test 2026-12-03 on test
 - [x] **INF-4.4** `promote.yml` workflow: open a promotion PR copying the tag and digest test → prod — `scripts/promote.sh` + `.github/workflows/promote.yml`, runbook [promotion.md](../runbooks/promotion.md)
 - [ ] **INF-4.5** E2E suite runs against test (Phase 4 exit criterion)
 - [ ] **INF-4.6** Rollback runbook + drill in test (revert promotion, sync, verify) — runbook [rollback.md](../runbooks/rollback.md) written; open until the drill is logged

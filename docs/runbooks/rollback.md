@@ -79,7 +79,7 @@ gh pr diff <number> -R hsnrzv/atlas-infra       # previous and new newTag + dige
 
 At the time of writing that is #22 (`main-e1ccb9e7eecf` → `main-a7436f0f11bb`; the two images differ only in
 `compose.yaml`, so the drill exercises the mechanics without changing behaviour; `sha256:eaa4fd79…360f6e` is in
-GHCR, checked 2026-12-04).
+GHCR, checked 2026-12-03).
 
 1. Note the start time `T0` and the current state:
 

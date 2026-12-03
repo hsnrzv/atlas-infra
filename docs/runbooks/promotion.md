@@ -9,7 +9,7 @@
 - Tools: [`scripts/promote.sh`](../../scripts/promote.sh) edits the prod overlay and prints a summary;
   [`.github/workflows/promote.yml`](../../.github/workflows/promote.yml) runs it and opens the PR.
 - Last rehearsed: never. The workflow is rehearsed up to the PR (step 2) on its first run; the sync (step 4) when prod
-  exists (Phase 9). `scripts/promote.sh` was tested locally on 2026-12-04 against GHCR and the current test pins.
+  exists (Phase 9). `scripts/promote.sh` was tested locally on 2026-12-03 against GHCR and the current test pins.
 
 ## Prerequisites
 
