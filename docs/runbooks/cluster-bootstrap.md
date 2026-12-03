@@ -67,10 +67,6 @@ sudo kubectl top node && free -m                  # note memory use; record it i
 
 ## 4. Access from your machine
 
-With the admin VPN ([admin-vpn.md](admin-vpn.md)) the kubeconfig points to `https://10.1.0.4:6443` and Argo CD is at
-`https://argocd-server.argocd.svc.cluster.local`, with no tunnel or port-forward. Either way, copy the kubeconfig
-first (the first two lines below); without the VPN, also open the SSH tunnel:
-
 ```sh
 ssh -i ~/.ssh/atlas-<stage> azureuser@<vm-ip> sudo cat /etc/rancher/k3s/k3s.yaml > ~/.kube/atlas-<stage>.yaml
 chmod 600 ~/.kube/atlas-<stage>.yaml
@@ -149,4 +145,3 @@ k3s supports upgrading one minor version at a time; go through each minor in tur
 | 2026-12-02 | test | ClusterIssuer re-run and first Application sync (§5) | ≈ 1 min to a certificate | | ClusterIssuer Ready; `atlas-tls` issued by Let's Encrypt (DNS-01) for `test.myatlas.dev`; frontend Running; backend in `CreateContainerConfigError` until `atlas-backend-db` exists, as expected |
 | 2026-12-03 | test | Key Vault secret + sync of PostgreSQL and ExternalSecrets (§5, ADR-0012) | ≈ 1 min | | ExternalSecrets `SecretSynced`; `atlas-postgres-0` Running, PVC Bound; backend connects, Flyway validates; backend start-up then stops without a JWT issuer (R-2) |
 | 2026-12-03 | test | JWT issuer/audience (Entra External ID tenant "Atlas Test") + NetworkPolicy check with temporary pods | ≈ 3 min to backend Ready | ≈ 1.3 GiB available; backend 276 MiB, postgres 54 MiB | Application Synced/Healthy; frontend `200`, `/api` `401`; egress/ingress policies enforced (see roadmap INF-3.7) |
-| 2026-12-03 | test | admin VPN server (`bootstrap/wireguard.sh`, ADR-0013) | < 1 min | | `wg-quick@wg0` enabled; a client in a network namespace on the VM reached CoreDNS, Argo CD (`200`), the API server (`401`) and, with the VPN policy rule, PostgreSQL; backend blocked; test peer removed ([admin-vpn.md](admin-vpn.md)) |
