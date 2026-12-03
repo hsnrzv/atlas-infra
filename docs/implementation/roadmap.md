@@ -2,7 +2,8 @@
 
 - Status: **Proposed 2026-11-17**, awaiting owner approval. Phase 0 and Phase 1 are done (Gate 1 met 2026-11-27:
   `manifests-ci` green and required on `main`). Phase 2 publishing is done (ADR-0007 accepted; backend and
-  frontend images published, dev bump PRs auto-merge; Gate 2 met 2026-11-27). Nothing has been applied to a cluster or created in Azure.
+  frontend images published, dev bump PRs auto-merge; Gate 2 met 2026-11-27). Phase 3: the test stage `atlas-test` runs on Azure since
+  2026-12-03 (INF-3.7, Gate 3); prod follows in Phase 9.
 - **Stages (2026-11-30, [ADR-0010](../adr/0010-three-stages-local-test-prod.md)):** `local`, `test` and `prod`.
   `environments/dev` became `environments/test` (automated bumps, e2e acceptance); `staging` is retired. Demo data exists only
   on `local`.
@@ -75,10 +76,11 @@ fixed: the budget comes first.
 | INF-3.4 | Test database: PostgreSQL 18 StatefulSet `atlas-postgres` in k3s (`apps/postgres/base`, 5 GiB local-path, disposable data; ADR-0012, because Flexible Server B1ms was not offered in any region) | INF-3.3 | done 2026-12-03 (PR #32): `atlas-postgres-0` Running, PVC `data-atlas-postgres-0` Bound (5 GiB local-path, ≈ 50 MiB memory); the backend connected and Flyway validated 12 migrations |
 | INF-3.5 | Key Vault `kv-atlas-test-gwc-001` + SecretStore and ExternalSecrets (`atlas-postgres`, `atlas-backend-db`) from the secret `atlas-postgres-password`; AppProject whitelist update | INF-3.3, ADR-0005 | done 2026-12-03: Key Vault secret `atlas-postgres-password` created, `id-atlas-test-gwc-001` has *Key Vault Secrets User* on the vault; both ExternalSecrets `SecretSynced` with the VM identity (no `identityId`) |
 | INF-3.6 | TLS: ClusterIssuer (DNS-01, created by the bootstrap) + `atlas-tls` for test; `ingressClassName` set; access limited by the test NSG (own public IP since ADR-0011, no Ingress allow-list) | INF-3.2, INF-3.3 | done 2026-12-02: ClusterIssuer `letsencrypt` (Azure DNS, VM managed identity, IDs read from IMDS by `bootstrap/install.sh`); Let's Encrypt certificate for `test.myatlas.dev` issued about 1 minute after the first sync, challenge record cleaned up; `https://test.myatlas.dev` serves the frontend |
-| INF-3.7 | Apply the AppProject `atlas-test` and the Application `atlas-test` on the test cluster; first automated sync; verify probes and NetworkPolicies on the real controller | INF-3.4…3.6, Gate 2 | in progress: Application `atlas-test` applied 2026-12-02 (Synced); frontend Running; since 2026-12-03 the backend reaches the database but stopped at start-up with "No JWT provider is configured" (`ResourceServerGuard`, backend ADR-0005); fixed 2026-12-03 (`feat/test-oidc-issuer`): external tenant "Atlas Test" and app registration `atlas-api-test` created, issuer and audience in the test overlay, backend HTTPS egress to public addresses |
+| INF-3.7 | Apply the AppProject `atlas-test` and the Application `atlas-test` on the test cluster; first automated sync; verify probes and NetworkPolicies on the real controller | INF-3.4…3.6, Gate 2 | done 2026-12-03 (PR #33): Application `atlas-test` Synced/Healthy; backend 1/1 after the Entra External ID issuer and audience were set (R-2); frontend `200`, `/api/*` `401` problem JSON over TLS (authentication enforced; probes use `/actuator/health/*` inside the cluster, not exposed); NetworkPolicies enforced by the k3s controller (test pods: backend label reaches the issuer on 443 and `atlas-postgres:5432`, but not IMDS, the Kubernetes API or HTTP 80; other pods reach neither `atlas-postgres` nor the backend); memory ≈ 1.3 GiB available |
 
 **Gate 3:** `atlas-test` is synced and healthy from Git, serves the frontend and `/api` over TLS to allow-listed
-clients, reads its secrets from Key Vault, and the actual monthly run rate is within the budget.
+clients, reads its secrets from Key Vault, and the actual monthly run rate is within the budget. **Status 2026-12-03:**
+met for the cluster criteria (INF-3.7); the run rate is to be confirmed in Cost Management after the first full days of billing.
 
 ### Phase 4 — Acceptance on test and promotion
 

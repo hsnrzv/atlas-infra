@@ -664,7 +664,7 @@ IDs are stable for cross-referencing; the order and gates are in the
       `atlas-test` Application for now); AppProject whitelist update
 - [x] **INF-3.6** TLS: ClusterIssuer (DNS-01, created by the bootstrap) + `atlas-tls` for test; `ingressClassName` set; access limited by the test NSG
       (test has its own public IP since ADR-0011, so no Ingress IP allow-list)
-- [ ] **INF-3.7** Apply the AppProject `atlas-test` and the Application `atlas-test` on the test cluster; first automated sync; verify probes and NetworkPolicies on the real
+- [x] **INF-3.7** Apply the AppProject `atlas-test` and the Application `atlas-test` on the test cluster; first automated sync; verify probes and NetworkPolicies on the real
       controller
 
 ### Phase 4 — Acceptance on test and promotion
