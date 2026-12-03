@@ -200,7 +200,7 @@ placeholder.
 | Network policies | [x] | Default-deny ingress per namespace. Backend: ingress from the ingress controller only; egress limited to DNS and PostgreSQL 5432. Frontend: ingress from the controller only; no egress. The controller namespace is `kube-system` (k3s Traefik). |
 | Persistent storage + backup for self-hosted PostgreSQL | n/a | Database is managed ([ADR-0004](../adr/0004-database-hosting.md)); backups in [§ Backup](#backup-restore-rporto). |
 | Migration ordering | [ ] Phase 9 | Startup Flyway today; PreSync Job for test/prod before the first prod deploy ([ADR-0008](../adr/0008-database-migration-execution.md)). |
-| Rollback incl. forward-compatible migrations | [~] | Documented (revert the promotion PR, then sync; expand/contract). Rollback runbook and drill in Phase 4. |
+| Rollback incl. forward-compatible migrations | [~] | Documented (revert the promotion PR, then sync; expand/contract) in [rollback.md](../runbooks/rollback.md); the drill in test is pending. |
 | TLS and secure ingress | [~] | Ingress with TLS secret `atlas-tls`; issuer Proposed ([§ TLS and ingress](#tls-and-ingress)). |
 | PostgreSQL not public | [~] | Managed server with private access or firewall restricted to the cluster egress IP, TLS required (ADR-0004); no PostgreSQL Service is exposed in the cluster. |
 | Hardening beyond the list | [x] | Non-root fixed UIDs (backend 10001, frontend 101), `readOnlyRootFilesystem` with `emptyDir` for `/tmp` (+ `/var/cache/nginx`), drop ALL capabilities, `seccompProfile: RuntimeDefault`, no privilege escalation, `automountServiceAccountToken: false`. |
@@ -333,7 +333,7 @@ PR → CI (app repo) → merge to main → image main-<sha> published → bot PR
   1. Revert the promotion commit and manually sync. The previous image works against the expanded schema.
   2. If a migration itself is faulty, roll forward with a fix migration.
   3. Point-in-time restore is the last resort, because it loses writes made after the restore point.
-  - The rollback runbook and a drill in test are Phase 4 items.
+  - Procedure and drill: [rollback.md](../runbooks/rollback.md) (Phase 4; the drill result is logged there).
 
 ## Secrets
 
@@ -462,7 +462,7 @@ content:
 | `.github/workflows/promote.yml` (`workflow_dispatch`) | 4 (exists) | runs `scripts/promote.sh` and opens the promotion PR that copies tag and digest test → prod; dispatches `manifests-ci` on the PR branch |
 | `scripts/promote.sh` | 4 (exists) | copy tag and digest test → prod; verifies them in GHCR; optional release tag `X.Y.Z` that must resolve to test's digest |
 | `environments/{test,prod}/migration-job.yaml` (PreSync hook) | 9 | migrations before rollout ([ADR-0008](../adr/0008-database-migration-execution.md)) |
-| `docs/runbooks/{backup-restore,rollback,secret-rotation,teardown}.md` | 4/9 | operations |
+| `docs/runbooks/{backup-restore,secret-rotation,teardown}.md` | 9 | operations (`rollback.md` and `promotion.md` exist, Phase 4) |
 
 Third-party tools are recorded in [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) with version and licence
 when they are introduced.
@@ -679,7 +679,7 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [ ] **INF-4.3** PostSync smoke-test Job for test (AppProject: `batch/Job`) — implemented in `apps/smoke-test/base`; open until the first PostSync run passes on test
 - [x] **INF-4.4** `promote.yml` workflow: open a promotion PR copying the tag and digest test → prod — `scripts/promote.sh` + `.github/workflows/promote.yml`, runbook [promotion.md](../runbooks/promotion.md)
 - [ ] **INF-4.5** E2E suite runs against test (Phase 4 exit criterion)
-- [ ] **INF-4.6** Rollback runbook + drill in test (revert promotion, sync, verify)
+- [ ] **INF-4.6** Rollback runbook + drill in test (revert promotion, sync, verify) — runbook [rollback.md](../runbooks/rollback.md) written; open until the drill is logged
 - [ ] **INF-4.7** Rendered-manifest diff on `atlas-infra` PRs
 
 ### Phase 9 — Production (outline)
