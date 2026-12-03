@@ -91,7 +91,7 @@ Needs Gate 3 and backend Gate 3 (real endpoints and OpenAPI snapshot).
 | INF-4.1 | `openapi-publish.yml` in `atlas-microservices` (BE-4.1) | backend Gate 3 | open |
 | INF-4.2 | ~~`atlas-staging` live~~ | Gate 3 | retired 2026-11-30 (ADR-0010): test takes the acceptance role |
 | INF-4.3 | PostSync smoke-test Job for test (AppProject allows `batch/Job`) | Gate 3 | implemented 2026-12-04 (`apps/smoke-test/base`): Service health, Ingress + TLS + CSP, `/api` 401 problem JSON, forged token 401 (issuer reachable); script passes from an allow-listed workstation. Before merging, apply `argocd/projects/atlas-test.yaml` on the cluster; done when the first PostSync run passes |
-| INF-4.4 | `promote.yml`: promotion PR copying tag and digest test → prod | Gate 3 | open |
+| INF-4.4 | `promote.yml`: promotion PR copying tag and digest test → prod | Gate 3 | implemented 2026-12-04: `scripts/promote.sh` (tested against GHCR and the test pins) + `.github/workflows/promote.yml` + [promotion.md](../runbooks/promotion.md). Open: the owner allows GitHub Actions to create PRs (repository settings); the first run opens the first prod PR. The release tag `X.Y.Z` path needs a release workflow in the app repos |
 | INF-4.5 | e2e suite runs against test with the agreed access model (backend R-2, BE-4.5; `atlas` F4-6) | INF-4.3, BE-4.5 | prepared 2026-12-04: `atlas` `npm run e2e:test-stage` with a token from `scripts/test-token.sh`; open: the owner creates `atlas-e2e-test` (azure-environments.md §2 step 14) and runs it from an allow-listed machine |
 | INF-4.6 | Rollback runbook + drill in test (revert promotion, sync, verify) | INF-4.4 | open |
 | INF-4.7 | Rendered-manifest diff on `atlas-infra` PRs | — (can start any time after Gate 1) | open |
