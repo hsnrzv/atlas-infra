@@ -28,6 +28,11 @@ configMapGenerator:
     behavior: merge
     literals:
       - SPRING_PROFILES_ACTIVE=test
+      # JWT validation against the test external tenant "Atlas Test" (Entra External ID, backend ADR-0005). Not
+      # secret: the tenant ID is part of every token and sign-in URL. The audience is the Application (client) ID of
+      # the app registration `atlas-api-test` (v2 access tokens carry the client ID as `aud`).
+      - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI=https://69347185-eb0e-43dd-b420-a7a40d1b090c.ciamlogin.com/69347185-eb0e-43dd-b420-a7a40d1b090c/v2.0
+      - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_AUDIENCES=0dfa6e38-fbe1-4377-a575-e09e83ddb785
 
 patches:
   - path: backend/deployment-patch.yaml

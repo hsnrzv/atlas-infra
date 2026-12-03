@@ -74,6 +74,7 @@ global; if one is taken, change the suffix and use the new name everywhere.
 | 10 | Public DNS: child zone `test.myatlas.dev` | create the parent zone first (§3.1); create this zone in `rg-atlas-test` and tick "This zone is a child of an existing zone already hosted in Azure DNS" (parent `myatlas.dev`), which writes the delegation (§3.2); `A` record `@` → `4.182.189.91` (`pip-atlas-vm-test-gwc-001`), TTL 1 hour; give `id-atlas-test-gwc-001` the role *DNS Zone Contributor* on **this zone only**, for cert-manager DNS-01 |
 | 11 | Log Analytics `log-atlas-test-gwc-001` (optional) | daily cap 0.1 GB, retention 30 days |
 | 12 | Lock (optional) | **not on `rg-atlas-test`**: a `CanNotDelete` lock is inherited by the record sets of a DNS zone in its scope and stops cert-manager from deleting its `_acme-challenge` TXT records (found 2026-12-02). Lock single resources instead, e.g. `pip-atlas-vm-test-gwc-001` (DNS points to its IP) |
+| 13 | Entra External ID **external tenant** "Atlas Test" | Entra admin center → *Manage tenants* → *Create* → **External**; domain name must be globally unique (`<name>.onmicrosoft.com`); location Europe/Germany; subscription link to `rg-atlas-test` (free up to 50,000 MAU). Switch to the tenant, then *App registrations* → `atlas-api-test` (single tenant, no redirect URI) → *Expose an API*: Application ID URI `api://<client-id>`, scope `access_as_user` (admins only). The test overlay sets issuer `https://<tenant-id>.ciamlogin.com/<tenant-id>/v2.0` and audience `<client-id>` (backend ADR-0005, R-2). Prod gets its own tenant in Phase 9 |
 
 After step 9, create the only secret of the test database from your machine (your IP must be in the vault's
 firewall). The ExternalSecrets in `environments/test/externalsecrets.yaml` turn it into the Secrets `atlas-postgres`
@@ -105,6 +106,12 @@ kubectl -n atlas-test rollout restart deployment/atlas-backend
 
 Reset the test data: `kubectl -n atlas-test delete statefulset atlas-postgres && kubectl -n atlas-test delete pvc
 data-atlas-postgres-0`; Argo CD recreates the StatefulSet with an empty volume and Flyway recreates the schema.
+
+Check the issuer of step 13 (the `issuer` value must equal the configured issuer URI exactly, Spring validates it):
+
+```sh
+curl -s https://<tenant-id>.ciamlogin.com/<tenant-id>/v2.0/.well-known/openid-configuration | jq -r .issuer,.jwks_uri
+```
 
 Cluster: run [cluster-bootstrap.md](cluster-bootstrap.md) on `vm-atlas-test-gwc-001`. It applies the test AppProject;
 apply the test Application once the Key Vault secret `atlas-postgres-password` exists (the Application brings

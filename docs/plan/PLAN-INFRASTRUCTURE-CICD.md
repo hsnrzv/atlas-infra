@@ -658,9 +658,9 @@ IDs are stable for cross-referencing; the order and gates are in the
       no private DNS zone for test since ADR-0012
 - [x] **INF-3.3** Test network (`vnet-atlas-test-gwc-001`, NSG allow-list, public IP) and `vm-atlas-test-gwc-001`
       (B2ls_v2); cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager)
-- [ ] **INF-3.4** Test database: PostgreSQL 18 StatefulSet in k3s (`apps/postgres/base`, disposable data;
+- [x] **INF-3.4** Test database: PostgreSQL 18 StatefulSet in k3s (`apps/postgres/base`, disposable data;
       [ADR-0012](../adr/0012-self-managed-postgresql-for-test.md), Flexible Server B1ms was not offered in any region)
-- [ ] **INF-3.5** Key Vault (test) + SecretStore and ExternalSecrets (`atlas-postgres`, `atlas-backend-db`, inside the
+- [x] **INF-3.5** Key Vault (test) + SecretStore and ExternalSecrets (`atlas-postgres`, `atlas-backend-db`, inside the
       `atlas-test` Application for now); AppProject whitelist update
 - [x] **INF-3.6** TLS: ClusterIssuer (DNS-01, created by the bootstrap) + `atlas-tls` for test; `ingressClassName` set; access limited by the test NSG
       (test has its own public IP since ADR-0011, so no Ingress IP allow-list)
