@@ -8,7 +8,8 @@
   `atlas-prod` OutOfSync against `main`).
 - Scope: application images. Prod manifest changes are reverted the same way. Data is not rolled back here
   (point-in-time restore is `backup-restore.md`, Phase 9).
-- Last rehearsed: never. The drill (§3) runs in test; record it in the log below.
+- Last rehearsed: 2026-12-11 on test (§3), two runs: the rollback (revert of #42) took 23 min because `gh` is not
+  installed on the VM; the restore (revert of #43) from the workstation took 1 min 24 s. See the log.
 
 ## When to roll back and when to roll forward
 
@@ -26,9 +27,11 @@ expand/contract guarantees.
 
 ## Prerequisites
 
-- `gh` logged in with write access to `hsnrzv/atlas-infra`, and CODEOWNERS approval rights (`@hsnrzv`).
-- Cluster access (SSH tunnel, [cluster-bootstrap.md](cluster-bootstrap.md) §4) and the Argo CD UI or `kubectl` to
-  the `argocd` namespace.
+- `gh` logged in with write access to `hsnrzv/atlas-infra` **on your workstation** (it is not installed on the VMs),
+  and CODEOWNERS approval rights (`@hsnrzv`). Check `gh auth status` before you start the clock.
+- Cluster access: `kubectl` through the SSH tunnel ([cluster-bootstrap.md](cluster-bootstrap.md) §4), or an SSH
+  session on the VM, where every `kubectl` below needs `sudo` (the k3s kubeconfig is root-only). Keep a workstation
+  shell (for `gh`) and a cluster shell open side by side.
 - The previous image still exists in GHCR. Referenced images are never deleted within 90 days (ADR-0007 §6).
 - Pause merges to `atlas-infra` `main` that touch the same stage (bump PRs auto-merge in test: disable auto-merge on
   open bump PRs, or let them land before you start).
@@ -77,9 +80,9 @@ Choose the newest bump PR of the backend whose previous image is still in GHCR; 
 gh pr diff <number> -R hsnrzv/atlas-infra       # previous and new newTag + digest
 ```
 
-At the time of writing that is #22 (`main-e1ccb9e7eecf` → `main-a7436f0f11bb`; the two images differ only in
-`compose.yaml`, so the drill exercises the mechanics without changing behaviour; `sha256:eaa4fd79…360f6e` is in
-GHCR, checked 2026-12-03).
+Prefer a bump whose images differ only in docs or build files: the drill then exercises the mechanics without
+changing behaviour. The 2026-12-11 drill reverted #42 (`main-c1049a0dc31e` → `main-a7436f0f11bb`; docs-only backend
+changes, no migrations). Revert the PR from your workstation, never from the VM.
 
 1. Note the start time `T0` and the current state:
 
@@ -92,6 +95,7 @@ GHCR, checked 2026-12-03).
 3. Watch the rollout and the hook:
 
    ```sh
+   kubectl -n argocd annotate application atlas-test argocd.argoproj.io/refresh=normal --overwrite  # skip polling
    kubectl -n argocd get application atlas-test -w            # Synced on the revert commit, Healthy
    kubectl -n atlas-test rollout status deploy/atlas-backend --timeout=5m
    kubectl -n atlas-test get deploy atlas-backend -o jsonpath='{.spec.template.spec.containers[0].image}'; echo
@@ -119,3 +123,5 @@ GHCR, checked 2026-12-03).
 
 | Date | Stage | Reverted PR | From → to | T1 − T0 | By | Notes |
 |---|---|---|---|---|---|---|
+| 2026-12-11 | test | #42 (revert #43) | backend `main-c1049a0dc31e` (`3ba84419…4b5f`) → `main-a7436f0f11bb` (`79fa302b…4b18`) | 23 min (14:22:31 → 14:45:29 UTC) — **target missed** | @hsnrzv | 15 min to open the revert PR (`gh` missing on the VM; opened from the workstation at 14:37:36); check + merge 4 min (14:41:32); with the refresh annotation the old backend started 40 s after the merge; Flyway validated 12 migrations, schema `atlas` at version 11 up to date, no migration; no Hibernate validation error; smoke Job passed. Revert PR to verified ≈ 8 min. Restore (revert of #43) pending, to be timed as the second run |
+| 2026-12-11 | test | #43 (revert #44), restore after the first run | backend `main-a7436f0f11bb` (`79fa302b…4b18`) → `main-c1049a0dc31e` (`3ba84419…4b5f`) | 1 min 24 s (14:51:04 → 14:52:28 UTC) — **met** | Copilot for @hsnrzv | `gh` on the workstation, `sudo kubectl` over SSH: PR opened 14:51:07; required check green 14:51:40; merged 14:51:44; with the refresh annotation the Deployment had the new image 14:51:50; rollout complete 14:52:14; new PostSync smoke Job (created 14:52:14) passed 14:52:27; Flyway validated 12 migrations, schema up to date; Synced/Healthy on `9459fe3`; external smoke test passed |

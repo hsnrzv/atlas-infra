@@ -200,7 +200,7 @@ placeholder.
 | Network policies | [x] | Default-deny ingress per namespace. Backend: ingress from the ingress controller only; egress limited to DNS and PostgreSQL 5432. Frontend: ingress from the controller only; no egress. The controller namespace is `kube-system` (k3s Traefik). |
 | Persistent storage + backup for self-hosted PostgreSQL | n/a | Database is managed ([ADR-0004](../adr/0004-database-hosting.md)); backups in [§ Backup](#backup-restore-rporto). |
 | Migration ordering | [ ] Phase 9 | Startup Flyway today; PreSync Job for test/prod before the first prod deploy ([ADR-0008](../adr/0008-database-migration-execution.md)). |
-| Rollback incl. forward-compatible migrations | [~] | Documented (revert the promotion PR, then sync; expand/contract) in [rollback.md](../runbooks/rollback.md); the drill in test is pending. |
+| Rollback incl. forward-compatible migrations | [~] | Documented (revert the promotion PR, then sync; expand/contract) in [rollback.md](../runbooks/rollback.md); drill in test 2026-12-11 met the 15 min target (1 min 24 s). Open: the backend CI test of the previous release against the new schema (before Phase 9). |
 | TLS and secure ingress | [~] | Ingress with TLS secret `atlas-tls`; issuer Proposed ([§ TLS and ingress](#tls-and-ingress)). |
 | PostgreSQL not public | [~] | Managed server with private access or firewall restricted to the cluster egress IP, TLS required (ADR-0004); no PostgreSQL Service is exposed in the cluster. |
 | Hardening beyond the list | [x] | Non-root fixed UIDs (backend 10001, frontend 101), `readOnlyRootFilesystem` with `emptyDir` for `/tmp` (+ `/var/cache/nginx`), drop ALL capabilities, `seccompProfile: RuntimeDefault`, no privilege escalation, `automountServiceAccountToken: false`. |
@@ -679,7 +679,7 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [x] **INF-4.3** PostSync smoke-test Job for test (AppProject: `batch/Job`) — `apps/smoke-test/base`; first PostSync run passed on test 2026-12-03 on test
 - [x] **INF-4.4** `promote.yml` workflow: open a promotion PR copying the tag and digest test → prod — `scripts/promote.sh` + `.github/workflows/promote.yml`, runbook [promotion.md](../runbooks/promotion.md)
 - [ ] **INF-4.5** E2E suite runs against test (Phase 4 exit criterion)
-- [ ] **INF-4.6** Rollback runbook + drill in test (revert promotion, sync, verify) — runbook [rollback.md](../runbooks/rollback.md) written; open until the drill is logged
+- [x] **INF-4.6** Rollback runbook + drill in test (revert promotion, sync, verify) — runbook [rollback.md](../runbooks/rollback.md); drill 2026-12-11, 1 min 24 s from the workstation
 - [ ] **INF-4.7** Rendered-manifest diff on `atlas-infra` PRs
 
 ### Phase 9 — Production (outline)
