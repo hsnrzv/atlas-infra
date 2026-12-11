@@ -88,16 +88,18 @@ Needs Gate 3 and backend Gate 3 (real endpoints and OpenAPI snapshot).
 
 | ID | Item | Depends on | Status |
 |---|---|---|---|
-| INF-4.1 | `openapi-publish.yml` in `atlas-microservices` (BE-4.1) | backend Gate 3 | open |
+| INF-4.1 | `openapi-publish.yml` in `atlas-microservices` (BE-4.1) | backend Gate 3 | done 2026-11-30 (backend BE-4.1, PR #16): green on `main`; uploads `openapi-v1-<sha12>` and fails PRs with breaking changes |
 | INF-4.2 | ~~`atlas-staging` live~~ | Gate 3 | retired 2026-11-30 (ADR-0010): test takes the acceptance role |
 | INF-4.3 | PostSync smoke-test Job for test (AppProject allows `batch/Job`) | Gate 3 | done 2026-12-03 (`apps/smoke-test/base`): Service health, Ingress + TLS + CSP, `/api` 401 problem JSON, forged token 401 (issuer reachable). First PostSync run on test passed after the AppProject was applied (cluster-bootstrap.md log) |
 | INF-4.4 | `promote.yml`: promotion PR copying tag and digest test → prod | Gate 3 | implemented 2026-12-03: `scripts/promote.sh` (tested against GHCR and the test pins) + `.github/workflows/promote.yml` + [promotion.md](../runbooks/promotion.md). Open: the owner allows GitHub Actions to create PRs (repository settings); the first run opens the first prod PR. The release tag `X.Y.Z` path needs a release workflow in the app repos |
-| INF-4.5 | e2e suite runs against test with the agreed access model (backend R-2, BE-4.5; `atlas` F4-6) | INF-4.3, BE-4.5 | prepared 2026-12-03: `atlas` `npm run e2e:test-stage` with a token from `scripts/test-token.sh`; open: the owner creates `atlas-e2e-test` (azure-environments.md §2 step 14) and runs it from an allow-listed machine |
+| INF-4.5 | e2e suite runs against test with the agreed access model (backend R-2, BE-4.5; `atlas` F4-6) | INF-4.3, BE-4.5 | done 2026-12-11: the owner created `atlas-e2e-test` (azure-environments.md §2 step 14); `atlas` `npm run e2e:test-stage`, with a token from `scripts/test-token.sh`, is green from an allow-listed workstation |
 | INF-4.6 | Rollback runbook + drill in test (revert promotion, sync, verify) | INF-4.4 | done 2026-12-11 ([rollback.md](../runbooks/rollback.md) log): two runs on test. Revert of #42: rollback works on the current schema, 23 min because `gh` was missing on the VM. Restore (revert of #43) from the workstation: 1 min 24 s, smoke Job passed |
 | INF-4.7 | Rendered-manifest diff on `atlas-infra` PRs | — (can start any time after Gate 1) | open |
 
 **Gate 4:** repo phase-4 gate: e2e green in test; promotion and rollback rehearsed; no demo data outside `local`
-(local stack: backend profile `local`, `local/stack.sh`; done 2026-11-30).
+(local stack: backend profile `local`, `local/stack.sh`; done 2026-11-30). **Status 2026-12-11:** e2e green in test
+(INF-4.5); rollback rehearsed (INF-4.6). Open: the promotion rehearsal. The owner must allow GitHub Actions to
+create PRs, then the first `promote.yml` run opens the first prod PR (INF-4.4).
 
 ### Phases 5–8 — No planned infrastructure work
 
@@ -171,5 +173,5 @@ See PLAN-INFRASTRUCTURE-CICD § Risks for the full list. The ones that drive thi
   Phase 9.
 - **Exposure before authentication:** allow-list test; prod only after Gate 9.
 - **Single node per stage (ADR-0003, ADR-0011):** rehearsed rebuild; upgrades go to test first.
-- **Test e2e needs auth (backend R-2):** decide the test access model before INF-4.5. 2026-12-03: the test external tenant and the API registration `atlas-api-test` exist and the backend validates its tokens; an e2e client registration (and frontend sign-in, Phase 9) is still open. 2026-12-03: decided — client `atlas-e2e-test` with client credentials (azure-environments.md §2 step 14, `scripts/test-token.sh`); the owner creates the registration.
+- **Test e2e needs auth (backend R-2):** decide the test access model before INF-4.5. 2026-12-03: the test external tenant and the API registration `atlas-api-test` exist and the backend validates its tokens; an e2e client registration (and frontend sign-in, Phase 9) is still open. 2026-12-03: decided — client `atlas-e2e-test` with client credentials (azure-environments.md §2 step 14, `scripts/test-token.sh`); the owner creates the registration. 2026-12-11: registration created; e2e green on test (INF-4.5).
 - **Free year ends (month 13):** budget raised and reminder at month 12.
