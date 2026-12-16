@@ -6,10 +6,13 @@
 #   workflow_dispatch    by hand (Actions → promote → Run workflow).
 #   repository_dispatch  event type `promote-prod`, sent by the `release` workflows of atlas and atlas-microservices
 #                        after they tagged the tested digest X.Y.Z (GitHub App token, contents: write here):
-#                        client_payload {"version": "X.Y.Z", "images": "atlas-backend", "source": "<release URL>"}.
+#                        client_payload {"version": "X.Y.Z", "images": "atlas-backend", "digest": "sha256:…",
+#                        "source": "<release URL>"}; the digest is the one test ran at release time.
 #
-# All runs collect into one PR on branch promote/prod: while it is open, a new run adds its images on top (rebased on
-# main), so a backend and a frontend release made together end up in one reviewed promotion.
+# All runs collect into one PR on branch promote/prod: while it is open, a new run adds a commit on top of it, so a
+# backend and a frontend release made together end up in one reviewed promotion. The branch is never rebased or
+# force-pushed: GITHUB_TOKEN may not push commits that change .github/workflows, which a rebase onto a newer main
+# would. The script and test's pins always come from main.
 #
 # One-time repository settings: Settings → Actions → General → Workflow permissions → "Allow GitHub Actions to create
 # and approve pull requests". PRs opened with GITHUB_TOKEN start no workflows, so this workflow dispatches
@@ -51,6 +54,7 @@ jobs:
       PROD_FILE: environments/prod/kustomization.yaml
       VERSION: ${{ inputs.version || github.event.client_payload.version }}
       IMAGES: ${{ inputs.images || github.event.client_payload.images }}
+      DIGEST: ${{ github.event.client_payload.digest }}
       SOURCE: ${{ github.event.client_payload.source }}
       GH_TOKEN: ${{ github.token }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -62,7 +66,9 @@ jobs:
           [[ -z "$IMAGES" || "$IMAGES" =~ ^[a-z0-9-]+( [a-z0-9-]+)*$ ]] || { echo "::error::images is not a list of image names"; exit 1; }
           [[ -z "$SOURCE" || "$SOURCE" =~ ^https://github\.com/hsnrzv/[A-Za-z0-9._-]+/releases/tag/[A-Za-z0-9._-]+$ ]] ||
             { echo "::error::source is not a release URL of hsnrzv"; exit 1; }
-          echo "Promote ${VERSION:-test tags} for ${IMAGES:-every prod image}${SOURCE:+ (release $SOURCE)}"
+          [[ -z "$DIGEST" || ( "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ && -n "$VERSION" && "$IMAGES" =~ ^[a-z0-9-]+$ ) ]] ||
+            { echo "::error::digest is not sha256:<64 hex>, or comes without a version and exactly one image"; exit 1; }
+          echo "Promote ${VERSION:-test tags}${DIGEST:+@$DIGEST} for ${IMAGES:-every prod image}${SOURCE:+ (release $SOURCE)}"
 
       - name: Checkout main
         uses: actions/checkout@v7
@@ -70,64 +76,75 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      # An open promotion PR is extended, not replaced: start from its branch, rebased on the current main.
-      - name: Start from main or the open promotion PR
+      # The PR is prepared in a worktree: the open promotion PR's branch as it is, or a fresh branch from main. A
+      # leftover branch without an open PR (closed unmerged) is deleted rather than overwritten.
+      - name: Start from the open promotion PR or from main
         id: base
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          dir="$RUNNER_TEMP/promotion"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
           number="$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')"
           echo "number=$number" >> "$GITHUB_OUTPUT"
           if [[ -n "$number" ]]; then
             git fetch -q origin "$BRANCH"
-            git switch -q -C "$BRANCH" "origin/$BRANCH"
-            if ! git rebase -q origin/main; then
-              git rebase --abort
-              echo "::error::the open promotion PR #$number no longer rebases onto main; merge or close it, then run again"
-              exit 1
-            fi
+            git worktree add -q -b "$BRANCH" "$dir" "origin/$BRANCH"
             echo "Extending PR #$number"
           else
-            git switch -q -C "$BRANCH" origin/main
+            if git ls-remote --exit-code -q --heads origin "$BRANCH"; then
+              git push -q origin --delete "$BRANCH"
+            fi
+            git worktree add -q -b "$BRANCH" "$dir" origin/main
           fi
 
       - name: Copy tag and digest test → prod
         id: promote
+        env:
+          DIR: ${{ steps.base.outputs.dir }}
+          TEST_FILE: ${{ github.workspace }}/environments/test/kustomization.yaml
         run: |
           set -euo pipefail
-          scripts/promote.sh "$VERSION"
-          git --no-pager diff
-          if git diff --quiet; then
-            echo "::notice::prod (or the open promotion PR) already has these images of test"
+          PROD_FILE="$DIR/$PROD_FILE" scripts/promote.sh "$VERSION"
+          git -C "$DIR" --no-pager diff
+          if git -C "$DIR" diff --quiet; then
+            echo "::notice::prod (or the open promotion PR) already has these images"
           else
             label="${VERSION:-test images}${IMAGES:+ ($IMAGES)}"
             trailers="Run: $RUN_URL"
             [[ -z "$SOURCE" ]] || trailers+=$'\n'"Release: $SOURCE"
-            git commit -q -am "chore(prod): promote $label" -m "$trailers"
+            git -C "$DIR" commit -q -am "chore(prod): promote $label" -m "$trailers"
           fi
-          if git diff --quiet origin/main -- "$PROD_FILE"; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
+          if ! git -C "$DIR" merge-tree --write-tree origin/main HEAD > /dev/null; then
+            echo "::error::the promotion PR no longer merges into main (prod changed there); close it and run again"
+            exit 1
+          fi
+          git show "origin/main:$PROD_FILE" > "$RUNNER_TEMP/prod-main.yaml"
+          PROD_FILE="$DIR/$PROD_FILE" scripts/promote.sh --compare "$RUNNER_TEMP/prod-main.yaml" > "$RUNNER_TEMP/summary.md"
+          if [[ "$(wc -l < "$RUNNER_TEMP/summary.md")" -gt 2 ]]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Open or update the PR and validate it
         if: steps.promote.outputs.changed == 'true'
         env:
           NUMBER: ${{ steps.base.outputs.number }}
+          DIR: ${{ steps.base.outputs.dir }}
         run: |
           set -euo pipefail
-          git push -q --force-with-lease origin "$BRANCH"
+          # Pushed from the main checkout, which holds actions/checkout's credentials; the worktree shares its branches.
+          git push -q origin "$BRANCH"
 
-          git show "origin/main:$PROD_FILE" > "$RUNNER_TEMP/prod-main.yaml"
-          scripts/promote.sh --compare "$RUNNER_TEMP/prod-main.yaml" > "$RUNNER_TEMP/summary.md"
           # Title from the table rows: "| `<registry>/<name>` | `<before>` | `<tag>@<digest>` |".
-          items="$(awk -F'`' 'NR > 2 { n = split($2, p, "/"); split($6, a, "@"); printf "%s%s %s", (NR > 3 ? ", " : ""), p[n], a[1] }' \
-            "$RUNNER_TEMP/summary.md")"
+          items="$(awk -F'`' '
+            NR > 2 { n = split($2, p, "/"); split($6, a, "@"); printf "%s%s %s", (NR > 3 ? ", " : ""), p[n], a[1] }
+          ' "$RUNNER_TEMP/summary.md")"
           title="chore(prod): promote $items"
-          runs="$(git log --reverse --format='%s%x09%(trailers:key=Run,valueonly,separator=)%x09%(trailers:key=Release,valueonly,separator=)' \
-            origin/main..HEAD | while IFS=$'\t' read -r subject run release; do
+          format='%s%x09%(trailers:key=Run,valueonly,separator=)%x09%(trailers:key=Release,valueonly,separator=)'
+          runs="$(git -C "$DIR" log --reverse --format="$format" origin/main..HEAD | while IFS=$'\t' read -r subject run release; do
               echo "- $subject: [run]($run)${release:+, release $release}"
             done)"
 

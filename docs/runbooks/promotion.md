@@ -31,7 +31,7 @@
 | Promote | Input `version` | Result in prod |
 |---|---|---|
 | test's images as they are | empty | `newTag: main-<sha>` + test's digest |
-| a release (normal path) | `X.Y.Z` | `newTag: X.Y.Z` + test's digest. The tag must already exist in GHCR and point at the same digest; the app repos' `release` workflow adds it and requests the promotion (below) |
+| a release (normal path) | `X.Y.Z` | `newTag: X.Y.Z` + the digest test ran when the release was made. The tag must already exist in GHCR and point at that digest; the app repos' `release` workflow adds it and requests the promotion with that digest (below), so test may move on meanwhile |
 
 Input `images` limits the promotion to some images, e.g. `atlas-backend`; empty promotes all prod images (backend and
 frontend). Images test uses only for itself (PostgreSQL, curl) are never promoted.
@@ -53,8 +53,10 @@ The app repo's `release` workflow then:
    without tagging: wait for the test bump to merge and test to sync, or release the commit test runs;
 2. adds the tag `X.Y.Z` to that digest in GHCR without rebuilding (`docker buildx imagetools create`, ADR-0007 §2;
    a dry run must reproduce the digest first, and an existing `X.Y.Z` must already point at it);
-3. sends `repository_dispatch` `promote-prod` with `version=X.Y.Z` and `images=<that image>` to this repository, so
-   `promote.yml` opens or extends the promotion PR (§2). Pre-releases are ignored.
+3. sends `repository_dispatch` `promote-prod` with `version=X.Y.Z`, `images=<that image>`, `digest=<that digest>`
+   and the release URL to this repository, so `promote.yml` opens or extends the promotion PR (§2). Pre-releases are
+   ignored. If the dispatch fails, re-run the release workflow: the tag step accepts an `X.Y.Z` that already points
+   at the digest.
 
 Each repository has its own versions; a backend `1.4.0` and a frontend `1.1.0` can be promoted together.
 
@@ -69,16 +71,19 @@ gh run watch -R hsnrzv/atlas-infra "$(gh run list -R hsnrzv/atlas-infra -w promo
 ```
 
 The workflow:
-1. runs `scripts/promote.sh`, which resolves every image first and changes nothing if one fails: test's digest must
-   exist in GHCR, and the tag must resolve to that digest;
+1. runs `scripts/promote.sh` (from `main`, with test's pins from `main`), which resolves every image first and
+   changes nothing if one fails: the digest (test's, or the release's) must exist in GHCR, and the tag must resolve
+   to it;
 2. ends with a notice and no PR when prod already runs these images;
 3. otherwise pushes branch `promote/prod`, opens or updates the PR `chore(prod): promote …` with a before/after
    table against `main` and a checklist, and dispatches `manifests-ci` on the branch (PRs opened with `GITHUB_TOKEN`
    start no workflows), so the required check "Render & validate manifests" reports on the PR.
 
-While a promotion PR is open, a new run adds its images to it (one commit per run, rebased on `main`) instead of
-replacing it; the run fails if the branch no longer rebases, then merge or close the PR first. The PR is authored by
-`github-actions[bot]`, so the ruleset requires a human approval before the merge.
+While a promotion PR is open, a new run adds its images to it as one more commit on top instead of replacing it. The
+branch is never rebased or force-pushed (`GITHUB_TOKEN` may not push the workflow changes a rebase onto a newer
+`main` could carry); the run fails if the PR no longer merges into `main` because prod changed there, then close the
+PR and run again. A leftover `promote/prod` without an open PR is deleted and recreated from `main`. The PR is
+authored by `github-actions[bot]`, so the ruleset requires a human approval before the merge.
 
 Locally, the same without GitHub Actions:
 
@@ -93,7 +98,8 @@ git switch -c promote/prod-<date> && git commit -am "chore(prod): promote <what>
 ## 3. Review and merge
 
 - The diff touches only `images:` in `environments/prod/kustomization.yaml`; every image has `newTag` and `digest`.
-- The digests equal the ones in `environments/test/kustomization.yaml` on `main`.
+- The digests equal the ones in `environments/test/kustomization.yaml` on `main`, or, for a release, the digest its
+  release run names (test may have moved on since).
 - "Render & validate manifests" is green (prod images must be digest-pinned).
 - Tick the checklist in the PR body, approve as CODEOWNER and squash-merge. Note the merge commit SHA: rollback
   reverts it.

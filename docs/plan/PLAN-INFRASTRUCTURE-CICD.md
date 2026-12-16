@@ -461,7 +461,7 @@ content:
 | `environments/<env>/certificates/` or issuer annotations | 3 | cert-manager DNS-01 |
 | `apps/smoke-test/base/` (PostSync hook Job, script, NetworkPolicies), included by `environments/test` | 4 | post-sync smoke test (§17.4); prod adds it with its `batch/Job` whitelist in Phase 9 |
 | `.github/workflows/promote.yml` (`workflow_dispatch`, `repository_dispatch` `promote-prod` from the app repos' `release` workflows) | 4 (exists) | runs `scripts/promote.sh` and opens or extends the promotion PR that copies tag and digest test → prod; dispatches `manifests-ci` on the PR branch |
-| `scripts/promote.sh` | 4 (exists) | copy tag and digest test → prod; verifies them in GHCR; optional release tag `X.Y.Z` that must resolve to test's digest |
+| `scripts/promote.sh` | 4 (exists) | copy tag and digest test → prod; verifies them in GHCR; optional release tag `X.Y.Z` that must resolve to test's digest (or to `DIGEST`, the release's) |
 | `environments/{test,prod}/migration-job.yaml` (PreSync hook) | 9 | migrations before rollout ([ADR-0008](../adr/0008-database-migration-execution.md)) |
 | `docs/runbooks/{backup-restore,secret-rotation,teardown}.md` | 9 | operations (`rollback.md` and `promotion.md` exist, Phase 4) |
 

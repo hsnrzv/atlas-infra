@@ -6,6 +6,9 @@
 #   scripts/promote.sh            # prod gets test's tags (main-<sha>) and digests
 #   scripts/promote.sh 1.4.0      # prod gets tag 1.4.0; it must exist in GHCR and resolve to test's digest
 #   IMAGES=atlas-backend scripts/promote.sh 1.4.0   # only these images (space-separated names without registry)
+#   DIGEST=sha256:… IMAGES=atlas-backend scripts/promote.sh 1.4.0
+#                                 # one image, pinned to the digest test ran when the release was made (the app repos'
+#                                 # release workflow checked that), even if test has moved on since; 1.4.0 must resolve to it
 #   VERIFY_REGISTRY=0 scripts/promote.sh   # skip the GHCR lookups (offline); CI always verifies
 #   scripts/promote.sh --compare <file>    # only print the table of prod images that differ from <file>
 #
@@ -28,6 +31,11 @@ die() {
 [[ "$VERSION" == --compare ]] || [[ $# -le 1 ]] || die "usage: scripts/promote.sh [X.Y.Z] | --compare <file>"
 [[ -z "$VERSION" || "$VERSION" == --compare || "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
   die "version '$VERSION' is not X.Y.Z"
+if [[ -n "${DIGEST:-}" && "$VERSION" != --compare ]]; then
+  [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || die "DIGEST '$DIGEST' is not sha256:<64 hex>"
+  [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "${IMAGES:-}" =~ ^[a-z0-9-]+$ ]] ||
+    die "DIGEST needs a version X.Y.Z and exactly one image in IMAGES"
+fi
 
 # Prints "<newTag> <digest>" of the image <name> in the `images:` list of <file> (empty fields as "-").
 image_ref() { # <file> <name>
@@ -112,18 +120,19 @@ while read -r name; do
   [[ "$test_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || die "$name in test has no digest; prod requires one (ADR-0007)"
 
   tag="${VERSION:-$test_tag}"
+  digest="${DIGEST:-$test_digest}"
   if [[ "$VERIFY_REGISTRY" == 1 ]]; then
     [[ "$name" == ghcr.io/* ]] || die "$name is not in GHCR; cannot verify it"
     repository="${name#ghcr.io/}"
-    [[ "$(registry_digest "$repository" "$test_digest")" == "$test_digest" ]] ||
-      die "$name@$test_digest is not in GHCR"
+    [[ "$(registry_digest "$repository" "$digest")" == "$digest" ]] ||
+      die "$name@$digest is not in GHCR"
     resolved="$(registry_digest "$repository" "$tag")"
-    [[ "$resolved" == "$test_digest" ]] ||
-      die "$name:$tag resolves to '${resolved:-nothing}', not to test's $test_digest${VERSION:+; tag the tested digest as $VERSION first}"
+    [[ "$resolved" == "$digest" ]] ||
+      die "$name:$tag resolves to '${resolved:-nothing}', not to $digest${VERSION:+; tag the tested digest as $VERSION first}"
   fi
   names+=("$name")
   tags+=("$tag")
-  digests+=("$test_digest")
+  digests+=("$digest")
 done < <(image_names "$PROD_FILE")
 
 [[ ${#names[@]} -gt 0 ]] || die "no images to promote (IMAGES='${IMAGES:-}')"

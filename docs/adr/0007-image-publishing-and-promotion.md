@@ -86,7 +86,8 @@ Recommended default, awaiting owner approval:
 - Releases (implemented 2026-12-16): publishing a GitHub release `X.Y.Z` in an application repository runs its
   `release` workflow. It tags the digest test runs (built from the release commit, or from an ancestor followed only
   by documentation changes) as `X.Y.Z` with `docker buildx imagetools create`, and sends `repository_dispatch`
-  `promote-prod` to `atlas-infra`, whose `promote.yml` opens or extends the reviewed prod promotion PR. The GitHub
+  `promote-prod` with that digest to `atlas-infra`, whose `promote.yml` opens or extends the reviewed prod promotion
+  PR (pinned to the released digest even if test moved on meanwhile). The GitHub
   App needs no new permission: `contents: write` on `atlas-infra` covers the dispatch.
 
 ## Alternatives considered
