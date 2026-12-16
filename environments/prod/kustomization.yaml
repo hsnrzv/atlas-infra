@@ -40,8 +40,8 @@ patches:
 # scripts/validate.sh fails for prod images that are neither digest-pinned nor this placeholder.
 images:
   - name: ghcr.io/hsnrzv/atlas-backend
-    newTag: main-c657ccedc854
-    digest: sha256:a1238a0101138735cf74271c8d00c71ecf97d0c5d07ba4e7fad491a75c458e64
+    newTag: 1.0.0
+    digest: sha256:8232ee594cb130db110d6fa12d1145c91c292dda7010101d4f96a1d4b4571eea
   - name: ghcr.io/hsnrzv/atlas-frontend
     newTag: 1.0.0
     digest: sha256:c06a0f8d08465cd8b0046409478085abd60b684a6cbd191264513496b03a9f84
