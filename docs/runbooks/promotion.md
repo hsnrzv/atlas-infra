@@ -7,9 +7,10 @@
 - Scope: the image pins of prod. Changes to prod manifests (resources, replicas, policies) go through ordinary PRs.
   Undoing a promotion is [rollback.md](rollback.md).
 - Tools: [`scripts/promote.sh`](../../scripts/promote.sh) edits the prod overlay and prints a summary;
-  [`.github/workflows/promote.yml`](../../.github/workflows/promote.yml) runs it and opens the PR.
-- Last rehearsed: never. The workflow is rehearsed up to the PR (step 2) on its first run; the sync (step 4) when prod
-  exists (Phase 9). `scripts/promote.sh` was tested locally on 2026-12-03 against GHCR and the current test pins.
+  [`.github/workflows/promote.yml`](../../.github/workflows/promote.yml) runs it and opens the PR. A GitHub release in
+  `atlas` or `atlas-microservices` starts it through their `release` workflow (§1).
+- Last rehearsed: 2026-12-16 up to the merge (step 3, PR #50, see the log). The sync (step 4) is rehearsed when prod
+  exists (Phase 9).
 
 ## Prerequisites
 
@@ -20,8 +21,8 @@
 - Database migrations between the image prod runs and the new one are backward compatible (expand/contract,
   [ADR-0008](../adr/0008-database-migration-execution.md)): the previous backend must still work on the new schema,
   otherwise a rollback is impossible. Check `git log` of `src/main/resources/db/migration` in `atlas-microservices`.
-- Repository settings (once): Settings → Actions → General → Workflow permissions → **Allow GitHub Actions to create
-  and approve pull requests**. Without it the workflow fails at `gh pr create`.
+- Repository settings (once, done 2026-12-16): Settings → Actions → General → Workflow permissions → **Allow GitHub
+  Actions to create and approve pull requests**. Without it the workflow fails at `gh pr create`.
 - For step 4: access to the prod cluster (SSH tunnel, [cluster-bootstrap.md](cluster-bootstrap.md) §4) and an Argo
   CD login. Prod does not exist before Phase 9; until then the procedure ends after step 3.
 
@@ -30,14 +31,37 @@
 | Promote | Input `version` | Result in prod |
 |---|---|---|
 | test's images as they are | empty | `newTag: main-<sha>` + test's digest |
-| a release | `X.Y.Z` | `newTag: X.Y.Z` + test's digest. The tag must already exist in GHCR and point at the same digest; the release workflow that adds it (`docker buildx imagetools create`, ADR-0007 §2) does not exist in the app repos yet |
+| a release (normal path) | `X.Y.Z` | `newTag: X.Y.Z` + test's digest. The tag must already exist in GHCR and point at the same digest; the app repos' `release` workflow adds it and requests the promotion (below) |
 
 Input `images` limits the promotion to some images, e.g. `atlas-backend`; empty promotes all prod images (backend and
 frontend). Images test uses only for itself (PostgreSQL, curl) are never promoted.
 
+### Release an application (normal path)
+
+In `atlas` (frontend) or `atlas-microservices` (backend): GitHub → Releases → **Draft a new release** → tag `X.Y.Z`
+or `vX.Y.Z` (new tag, target `main`) → **Publish release**. Or:
+
+```sh
+gh release create 1.0.0 -R hsnrzv/atlas-microservices --target main --generate-notes
+```
+
+Release the commit test runs (or a later commit that only changes documentation), after the e2e suite passed on test.
+The app repo's `release` workflow then:
+
+1. finds the image test runs for that repository (`environments/test/kustomization.yaml` on `main`) and checks that it
+   was built from the release commit, or from an ancestor followed only by documentation changes. Otherwise it fails
+   without tagging: wait for the test bump to merge and test to sync, or release the commit test runs;
+2. adds the tag `X.Y.Z` to that digest in GHCR without rebuilding (`docker buildx imagetools create`, ADR-0007 §2;
+   a dry run must reproduce the digest first, and an existing `X.Y.Z` must already point at it);
+3. sends `repository_dispatch` `promote-prod` with `version=X.Y.Z` and `images=<that image>` to this repository, so
+   `promote.yml` opens or extends the promotion PR (§2). Pre-releases are ignored.
+
+Each repository has its own versions; a backend `1.4.0` and a frontend `1.1.0` can be promoted together.
+
 ## 2. Open the promotion PR
 
-GitHub → `atlas-infra` → Actions → **promote** → Run workflow (branch `main`), or:
+A release starts this step (§1). By hand: GitHub → `atlas-infra` → Actions → **promote** → Run workflow (branch
+`main`), or:
 
 ```sh
 gh workflow run promote.yml -R hsnrzv/atlas-infra -f version=<X.Y.Z or empty> -f images=<names or empty>
@@ -48,9 +72,13 @@ The workflow:
 1. runs `scripts/promote.sh`, which resolves every image first and changes nothing if one fails: test's digest must
    exist in GHCR, and the tag must resolve to that digest;
 2. ends with a notice and no PR when prod already runs these images;
-3. otherwise force-pushes branch `promote/prod`, opens or updates the PR `chore(prod): promote …` with a before/after
-   table and a checklist, and dispatches `manifests-ci` on the branch (PRs opened with `GITHUB_TOKEN` start no
-   workflows), so the required check "Render & validate manifests" reports on the PR.
+3. otherwise pushes branch `promote/prod`, opens or updates the PR `chore(prod): promote …` with a before/after
+   table against `main` and a checklist, and dispatches `manifests-ci` on the branch (PRs opened with `GITHUB_TOKEN`
+   start no workflows), so the required check "Render & validate manifests" reports on the PR.
+
+While a promotion PR is open, a new run adds its images to it (one commit per run, rebased on `main`) instead of
+replacing it; the run fails if the branch no longer rebases, then merge or close the PR first. The PR is authored by
+`github-actions[bot]`, so the ruleset requires a human approval before the merge.
 
 Locally, the same without GitHub Actions:
 
@@ -111,3 +139,4 @@ PUBLIC_URL=https://<prod host> sh apps/smoke-test/base/smoke-test.sh
 
 | Date | From test commit | Images (tag) | PR | Synced by | Verification |
 |---|---|---|---|---|---|
+| 2026-12-16 | `eebbbf7` | backend `main-c657ccedc854`, frontend `main-a1a1bc5dad70` | #50 (merged `04adb65`) | — (prod from Phase 9) | first `promote.yml` run; digests equal test's, verified in GHCR; "Render & validate manifests" green; approved and squash-merged by the owner |

@@ -3,7 +3,8 @@
 - Status: **Proposed 2026-11-17**, awaiting owner approval. Phase 0 and Phase 1 are done (Gate 1 met 2026-11-27:
   `manifests-ci` green and required on `main`). Phase 2 publishing is done (ADR-0007 accepted; backend and
   frontend images published, dev bump PRs auto-merge; Gate 2 met 2026-11-27). Phase 3: the test stage `atlas-test` runs on Azure since
-  2026-12-03 (INF-3.7, Gate 3); prod follows in Phase 9.
+  2026-12-03 (INF-3.7, Gate 3); prod follows in Phase 9. Phase 4: Gate 4 met 2026-12-16 (e2e on test, rollback drill,
+  first promotion PR #50); app releases request the prod promotion PR since 2026-12-16.
 - **Stages (2026-11-30, [ADR-0010](../adr/0010-three-stages-local-test-prod.md)):** `local`, `test` and `prod`.
   `environments/dev` became `environments/test` (automated bumps, e2e acceptance); `staging` is retired. Demo data exists only
   on `local`.
@@ -91,15 +92,15 @@ Needs Gate 3 and backend Gate 3 (real endpoints and OpenAPI snapshot).
 | INF-4.1 | `openapi-publish.yml` in `atlas-microservices` (BE-4.1) | backend Gate 3 | done 2026-11-30 (backend BE-4.1, PR #16): green on `main`; uploads `openapi-v1-<sha12>` and fails PRs with breaking changes |
 | INF-4.2 | ~~`atlas-staging` live~~ | Gate 3 | retired 2026-11-30 (ADR-0010): test takes the acceptance role |
 | INF-4.3 | PostSync smoke-test Job for test (AppProject allows `batch/Job`) | Gate 3 | done 2026-12-03 (`apps/smoke-test/base`): Service health, Ingress + TLS + CSP, `/api` 401 problem JSON, forged token 401 (issuer reachable). First PostSync run on test passed after the AppProject was applied (cluster-bootstrap.md log) |
-| INF-4.4 | `promote.yml`: promotion PR copying tag and digest test → prod | Gate 3 | implemented 2026-12-03: `scripts/promote.sh` (tested against GHCR and the test pins) + `.github/workflows/promote.yml` + [promotion.md](../runbooks/promotion.md). Open: the owner allows GitHub Actions to create PRs (repository settings); the first run opens the first prod PR. The release tag `X.Y.Z` path needs a release workflow in the app repos |
+| INF-4.4 | `promote.yml`: promotion PR copying tag and digest test → prod | Gate 3 | implemented 2026-12-03: `scripts/promote.sh` (tested against GHCR and the test pins) + `.github/workflows/promote.yml` + [promotion.md](../runbooks/promotion.md). Done 2026-12-16: GitHub Actions may create PRs; the first run opened #50 (test's `main-<sha>` digests into `environments/prod`), approved and merged by the owner. Release path 2026-12-16: a GitHub release `X.Y.Z` in `atlas` or `atlas-microservices` runs its `release` workflow (tags test's digest `X.Y.Z`, then `repository_dispatch` `promote-prod`); `promote.yml` collects concurrent requests into one PR |
 | INF-4.5 | e2e suite runs against test with the agreed access model (backend R-2, BE-4.5; `atlas` F4-6) | INF-4.3, BE-4.5 | done 2026-12-11: the owner created `atlas-e2e-test` (azure-environments.md §2 step 14); `atlas` `npm run e2e:test-stage`, with a token from `scripts/test-token.sh`, is green from an allow-listed workstation |
 | INF-4.6 | Rollback runbook + drill in test (revert promotion, sync, verify) | INF-4.4 | done 2026-12-11 ([rollback.md](../runbooks/rollback.md) log): two runs on test. Revert of #42: rollback works on the current schema, 23 min because `gh` was missing on the VM. Restore (revert of #43) from the workstation: 1 min 24 s, smoke Job passed |
 | INF-4.7 | Rendered-manifest diff on `atlas-infra` PRs | — (can start any time after Gate 1) | open |
 
 **Gate 4:** repo phase-4 gate: e2e green in test; promotion and rollback rehearsed; no demo data outside `local`
 (local stack: backend profile `local`, `local/stack.sh`; done 2026-11-30). **Status 2026-12-11:** e2e green in test
-(INF-4.5); rollback rehearsed (INF-4.6). Open: the promotion rehearsal. The owner must allow GitHub Actions to
-create PRs, then the first `promote.yml` run opens the first prod PR (INF-4.4).
+(INF-4.5); rollback rehearsed (INF-4.6). **Met 2026-12-16:** the promotion is rehearsed up to the merge (INF-4.4, #50);
+the sync of `atlas-prod` follows when prod exists (Phase 9).
 
 ### Phases 5–8 — No planned infrastructure work
 
