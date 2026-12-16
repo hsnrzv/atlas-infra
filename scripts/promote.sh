@@ -6,7 +6,11 @@
 #   scripts/promote.sh            # prod gets test's tags (main-<sha>) and digests
 #   scripts/promote.sh 1.4.0      # prod gets tag 1.4.0; it must exist in GHCR and resolve to test's digest
 #   IMAGES=atlas-backend scripts/promote.sh 1.4.0   # only these images (space-separated names without registry)
+#   DIGEST=sha256:… IMAGES=atlas-backend scripts/promote.sh 1.4.0
+#                                 # one image, pinned to the digest test ran when the release was made (the app repos'
+#                                 # release workflow checked that), even if test has moved on since; 1.4.0 must resolve to it
 #   VERIFY_REGISTRY=0 scripts/promote.sh   # skip the GHCR lookups (offline); CI always verifies
+#   scripts/promote.sh --compare <file>    # only print the table of prod images that differ from <file>
 #
 # Edits the prod overlay in place and prints a Markdown summary (for the PR body) on stdout; exits 0 without a change
 # when prod already runs test's images. Review and merge through a PR, then sync atlas-prod manually
@@ -24,8 +28,14 @@ die() {
   exit 1
 }
 
-[[ $# -le 1 ]] || die "usage: scripts/promote.sh [X.Y.Z]"
-[[ -z "$VERSION" || "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version '$VERSION' is not X.Y.Z"
+[[ "$VERSION" == --compare ]] || [[ $# -le 1 ]] || die "usage: scripts/promote.sh [X.Y.Z] | --compare <file>"
+[[ -z "$VERSION" || "$VERSION" == --compare || "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+  die "version '$VERSION' is not X.Y.Z"
+if [[ -n "${DIGEST:-}" && "$VERSION" != --compare ]]; then
+  [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || die "DIGEST '$DIGEST' is not sha256:<64 hex>"
+  [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "${IMAGES:-}" =~ ^[a-z0-9-]+$ ]] ||
+    die "DIGEST needs a version X.Y.Z and exactly one image in IMAGES"
+fi
 
 # Prints "<newTag> <digest>" of the image <name> in the `images:` list of <file> (empty fields as "-").
 image_ref() { # <file> <name>
@@ -79,6 +89,24 @@ registry_digest() { # <repository> <reference>
     tr -d '\r' | awk 'tolower($1) == "docker-content-digest:" { print $2 }'
 }
 
+# --compare <file>: the table of every prod image whose tag or digest differs from <file> (e.g. prod on main), for
+# a promotion PR that collects several runs. Changes nothing.
+if [[ "$VERSION" == --compare ]]; then
+  [[ $# -eq 2 && -f "$2" ]] || die "usage: scripts/promote.sh --compare <file>"
+  printf '| Image | prod before | prod after |\n|---|---|---|\n'
+  while read -r name; do
+    read -r before_tag before_digest < <(image_ref "$2" "$name")
+    read -r after_tag after_digest < <(image_ref "$PROD_FILE" "$name")
+    [[ "$before_tag" != "$after_tag" || "$before_digest" != "$after_digest" ]] || continue
+    before="$before_tag"
+    [[ "$before_digest" == "-" ]] || before="$before_tag@$before_digest"
+    after="$after_tag"
+    [[ "$after_digest" == "-" ]] || after="$after_tag@$after_digest"
+    printf '%s\n' "| \`$name\` | \`$before\` | \`$after\` |"
+  done < <(image_names "$PROD_FILE")
+  exit 0
+fi
+
 # Resolve and verify every image first, so a failure leaves prod untouched.
 names=()
 tags=()
@@ -92,18 +120,19 @@ while read -r name; do
   [[ "$test_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || die "$name in test has no digest; prod requires one (ADR-0007)"
 
   tag="${VERSION:-$test_tag}"
+  digest="${DIGEST:-$test_digest}"
   if [[ "$VERIFY_REGISTRY" == 1 ]]; then
     [[ "$name" == ghcr.io/* ]] || die "$name is not in GHCR; cannot verify it"
     repository="${name#ghcr.io/}"
-    [[ "$(registry_digest "$repository" "$test_digest")" == "$test_digest" ]] ||
-      die "$name@$test_digest is not in GHCR"
+    [[ "$(registry_digest "$repository" "$digest")" == "$digest" ]] ||
+      die "$name@$digest is not in GHCR"
     resolved="$(registry_digest "$repository" "$tag")"
-    [[ "$resolved" == "$test_digest" ]] ||
-      die "$name:$tag resolves to '${resolved:-nothing}', not to test's $test_digest${VERSION:+; tag the tested digest as $VERSION first}"
+    [[ "$resolved" == "$digest" ]] ||
+      die "$name:$tag resolves to '${resolved:-nothing}', not to $digest${VERSION:+; tag the tested digest as $VERSION first}"
   fi
   names+=("$name")
   tags+=("$tag")
-  digests+=("$test_digest")
+  digests+=("$digest")
 done < <(image_names "$PROD_FILE")
 
 [[ ${#names[@]} -gt 0 ]] || die "no images to promote (IMAGES='${IMAGES:-}')"

@@ -263,7 +263,7 @@ Phase 9.
 | Workflow (§16) | Repository | State 2026-11-12 | Now does | Later (phase) |
 |---|---|---|---|---|
 | `frontend-ci.yml` | `atlas` | exists | PR + push `main`: `npm ci`, lockfile-registry check, design checks, ESLint, Stylelint, Prettier, Vitest, production build, Playwright, dependency review | Coverage gate; required status check on `main` (owner setting) |
-| `frontend-container.yml` | `atlas` | exists | Builds and smoke-tests the runtime image (health, SPA fallback, headers, API isolation), Trivy scan and SBOM; on `main` publishes `main-<sha>` to GHCR with provenance and SBOM attestations, scans the digest and opens the test bump PR ([ADR-0007](../adr/0007-image-publishing-and-promotion.md); done 2026-11-27, F2-12) | Releases and prod promotion |
+| `frontend-container.yml` | `atlas` | exists | Builds and smoke-tests the runtime image (health, SPA fallback, headers, API isolation), Trivy scan and SBOM; on `main` publishes `main-<sha>` to GHCR with provenance and SBOM attestations, scans the digest and opens the test bump PR ([ADR-0007](../adr/0007-image-publishing-and-promotion.md); done 2026-11-27, F2-12). `release.yml` (2026-12-16): a published release `X.Y.Z` tags the tested digest and requests the prod promotion PR | — |
 | `mobile-validation.yml` | `atlas` | not yet | — | Phase 10 (earlier if Capacitor platforms are added): Capacitor sync, Android build/test, iOS build/test on a macOS runner |
 | `mobile-release.yml` | `atlas` | not yet | — | Phase 10: manual, protected `release` environment ([§ Mobile release](#mobile-release-app-store-connect-165)) |
 | `backend-ci.yml` | `atlas-microservices` | exists | PR + push `main`: `./mvnw verify` (unit, Spring Modulith architecture, Testcontainers integration tests, with an assertion that they ran), test reports, dependency review | Coverage report and gate; migration compatibility test (N−1 app vs N schema) before Phase 9 |
@@ -305,9 +305,10 @@ PR → CI (app repo) → merge to main → image main-<sha> published → bot PR
 ```
 
 - **Explicit and auditable:** every stage change is a commit in `atlas-infra`, and prod also requires a human sync. Prod is never deployed because a feature branch merged (§16.3/16.4).
-- **Promotion PR:** the `promote` workflow (`scripts/promote.sh`) copies tag and digest test → prod. Without a release
-  workflow in the app repos yet, prod gets test's `main-<sha>` tags; a release tag `X.Y.Z` is accepted once it exists
-  and resolves to test's digest ([promotion.md](../runbooks/promotion.md)).
+- **Promotion PR:** the `promote` workflow (`scripts/promote.sh`) copies tag and digest test → prod. A published
+  GitHub release `X.Y.Z` in `atlas` or `atlas-microservices` runs their `release` workflow, which tags test's digest
+  `X.Y.Z` and dispatches `promote` for that image; by hand, `promote` copies test's `main-<sha>` tags
+  ([promotion.md](../runbooks/promotion.md)). Concurrent releases collect into one open promotion PR.
 - **Migrations (§16.4, [ADR-0008](../adr/0008-database-migration-execution.md)):**
   - Expand/contract across releases:
     1. add nullable or new elements;
@@ -459,8 +460,8 @@ content:
 | `argocd/applications/atlas-<env>-secrets.yaml`, `environments/<env>/secrets/` (SecretStore, ExternalSecret) | 3 | secrets via ESO ([ADR-0005](../adr/0005-secrets-management.md)) |
 | `environments/<env>/certificates/` or issuer annotations | 3 | cert-manager DNS-01 |
 | `apps/smoke-test/base/` (PostSync hook Job, script, NetworkPolicies), included by `environments/test` | 4 | post-sync smoke test (§17.4); prod adds it with its `batch/Job` whitelist in Phase 9 |
-| `.github/workflows/promote.yml` (`workflow_dispatch`) | 4 (exists) | runs `scripts/promote.sh` and opens the promotion PR that copies tag and digest test → prod; dispatches `manifests-ci` on the PR branch |
-| `scripts/promote.sh` | 4 (exists) | copy tag and digest test → prod; verifies them in GHCR; optional release tag `X.Y.Z` that must resolve to test's digest |
+| `.github/workflows/promote.yml` (`workflow_dispatch`, `repository_dispatch` `promote-prod` from the app repos' `release` workflows) | 4 (exists) | runs `scripts/promote.sh` and opens or extends the promotion PR that copies tag and digest test → prod; dispatches `manifests-ci` on the PR branch |
+| `scripts/promote.sh` | 4 (exists) | copy tag and digest test → prod; verifies them in GHCR; optional release tag `X.Y.Z` that must resolve to test's digest (or to `DIGEST`, the release's) |
 | `environments/{test,prod}/migration-job.yaml` (PreSync hook) | 9 | migrations before rollout ([ADR-0008](../adr/0008-database-migration-execution.md)) |
 | `docs/runbooks/{backup-restore,secret-rotation,teardown}.md` | 9 | operations (`rollback.md` and `promotion.md` exist, Phase 4) |
 
@@ -677,7 +678,7 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [ ] **INF-4.1** `atlas-microservices`: `openapi-publish.yml` (BE-4.1)
 - [x] **INF-4.2** ~~`atlas-staging` live~~ — retired by ADR-0010; test takes the acceptance role
 - [x] **INF-4.3** PostSync smoke-test Job for test (AppProject: `batch/Job`) — `apps/smoke-test/base`; first PostSync run passed on test 2026-12-03 on test
-- [x] **INF-4.4** `promote.yml` workflow: open a promotion PR copying the tag and digest test → prod — `scripts/promote.sh` + `.github/workflows/promote.yml`, runbook [promotion.md](../runbooks/promotion.md)
+- [x] **INF-4.4** `promote.yml` workflow: open a promotion PR copying the tag and digest test → prod — `scripts/promote.sh` + `.github/workflows/promote.yml`, runbook [promotion.md](../runbooks/promotion.md); first run 2026-12-16 (#50); started by app releases since 2026-12-16
 - [ ] **INF-4.5** E2E suite runs against test (Phase 4 exit criterion)
 - [x] **INF-4.6** Rollback runbook + drill in test (revert promotion, sync, verify) — runbook [rollback.md](../runbooks/rollback.md); drill 2026-12-11, 1 min 24 s from the workstation
 - [ ] **INF-4.7** Rendered-manifest diff on `atlas-infra` PRs
