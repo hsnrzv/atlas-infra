@@ -2,7 +2,7 @@
 
 - Status: input for [ADR-0003](../adr/0003-kubernetes-platform.md) (platform, Accepted),
   [ADR-0004](../adr/0004-database-hosting.md) (database, Accepted), [ADR-0006](../adr/0006-frontend-hosting.md)
-  (frontend hosting, Proposed) and [ADR-0009](../adr/0009-azure-services-and-free-tier.md) (Azure services and free
+  (frontend hosting, Accepted) and [ADR-0009](../adr/0009-azure-services-and-free-tier.md) (Azure services and free
   tier, Accepted). The owner's choice and its year-1 cost are in
   [§ Free tier and selected configuration](#free-tier-and-selected-configuration).
 - Prices retrieved: **2026-11-12** from the public [Azure Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices)

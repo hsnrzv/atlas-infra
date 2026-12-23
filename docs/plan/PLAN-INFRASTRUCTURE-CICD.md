@@ -3,7 +3,8 @@
 - Status: **Phase 0 plan + Phase 1 foundations delivered (2026-11-12)**. Platform, database, identity provider and
   Azure service list decided by the owner on 2026-11-12 ([ADR-0003](../adr/0003-kubernetes-platform.md),
   [ADR-0004](../adr/0004-database-hosting.md), [ADR-0009](../adr/0009-azure-services-and-free-tier.md)); the other
-  Proposed ADRs await review. Since 2026-11-30, test and prod are separate Azure environments
+  Proposed ADRs await review (ADR-0005 accepted 2026-12-02, ADR-0006 on 2026-12-23; ADR-0008 is decided in Phase 9).
+  Phases 1–8 are closed (2026-12-23, [roadmap](../implementation/roadmap.md)). Since 2026-11-30, test and prod are separate Azure environments
   ([ADR-0011](../adr/0011-separate-test-and-prod-environments.md)).
 - Owner: @hsnrzv. Author: platform engineering.
 - Source of truth: `atlas/project-instruction.md` §0, §9.4–9.6, §13, §15, §16, §17.4, §18, §19, §21, §22. Also the
@@ -640,9 +641,9 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [x] **INF-1.7** `manifests-ci.yml` (validate, shellcheck, compose config, yamllint; pinned tool checksums)
 - [x] **INF-1.8** Docs: this plan, COST-COMPARISON, ADR-0001…0008 + index + template, runbook index + local development runbook
 - [x] **INF-1.9** ADR-0009 (Azure services and free tier); ADR-0003 and 0004 accepted (owner, 2026-11-12)
-- [ ] **INF-1.10** First push and first green `manifests-ci` run on GitHub (pushed to `origin/main` by 2026-11-26; green run
-      to be confirmed)
-- [ ] **INF-1.11** Branch protection on `main` with `manifests-ci` required; enable Dependabot alerts and secret scanning (owner,
+- [x] **INF-1.10** First push and first green `manifests-ci` run on GitHub (pushed to `origin/main` by 2026-11-26; green on
+      `main` 2026-11-27)
+- [x] **INF-1.11** Branch protection on `main` with `manifests-ci` required; enable Dependabot alerts and secret scanning (owner,
       GitHub settings)
 
 ### Phase 2 — Publishing (no cloud cost)
@@ -653,11 +654,12 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [x] **INF-2.3** GitHub App for cross-repo PRs; bump-PR job in both container workflows targeting `environments/dev` (`environments/test` since ADR-0010)
       (App and backend job done 2026-11-27, with auto-merge; frontend job done 2026-11-27 with F2-12, first bump #8)
 - [ ] **INF-2.4** Optional: local kind/k3d rehearsal of the Argo CD Applications against this repository (documented, not CI)
-- [ ] **INF-2.0** Owner decisions recorded: ADR-0005…0008 accepted or amended; region; domain
+- [x] **INF-2.0** Owner decisions recorded: ADR-0005…0007 accepted (ADR-0006 on 2026-12-23); region; domain. ADR-0008 is
+      decided with INF-9.5
 
 ### Phase 3 — Azure test environment
 
-- [ ] **INF-3.1** Azure free account (then pay-as-you-go upgrade within 30 days), subscription budget, anomaly alerts,
+- [x] **INF-3.1** Azure free account (then pay-as-you-go upgrade within 30 days), subscription budget, anomaly alerts,
       `rg-atlas-test` with tags and budget 40 € (before any other resource;
       [runbooks/azure-environments.md](../runbooks/azure-environments.md))
 - [x] **INF-3.2** Public DNS zone `myatlas.dev` in `rg-atlas`, child zone `test.myatlas.dev` in `rg-atlas-test` (NS delegation);
@@ -675,13 +677,13 @@ IDs are stable for cross-referencing; the order and gates are in the
 
 ### Phase 4 — Acceptance on test and promotion
 
-- [ ] **INF-4.1** `atlas-microservices`: `openapi-publish.yml` (BE-4.1)
+- [x] **INF-4.1** `atlas-microservices`: `openapi-publish.yml` (BE-4.1)
 - [x] **INF-4.2** ~~`atlas-staging` live~~ — retired by ADR-0010; test takes the acceptance role
 - [x] **INF-4.3** PostSync smoke-test Job for test (AppProject: `batch/Job`) — `apps/smoke-test/base`; first PostSync run passed on test 2026-12-03 on test
 - [x] **INF-4.4** `promote.yml` workflow: open a promotion PR copying the tag and digest test → prod — `scripts/promote.sh` + `.github/workflows/promote.yml`, runbook [promotion.md](../runbooks/promotion.md); first run 2026-12-16 (#50); started by app releases since 2026-12-16
-- [ ] **INF-4.5** E2E suite runs against test (Phase 4 exit criterion)
+- [x] **INF-4.5** E2E suite runs against test (Phase 4 exit criterion); green since 2026-12-11 with the `atlas-e2e-test` client
 - [x] **INF-4.6** Rollback runbook + drill in test (revert promotion, sync, verify) — runbook [rollback.md](../runbooks/rollback.md); drill 2026-12-11, 1 min 24 s from the workstation
-- [ ] **INF-4.7** Rendered-manifest diff on `atlas-infra` PRs
+- [x] ~~**INF-4.7** Rendered-manifest diff on `atlas-infra` PRs~~ — moved to Phase 11 as INF-11.1 (owner, 2026-12-23)
 
 ### Phase 9 — Production (outline)
 
@@ -702,6 +704,10 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [ ] **INF-10.2** Protected `release` environment with required reviewer; App Store Connect API key and signing material stored
       there
 - [ ] **INF-10.3** `mobile-release.yml` (manual dispatch, TestFlight/App Store Connect upload, explicit release configuration)
+
+### Phase 11 — Fine-tuning (outline)
+
+- [ ] **INF-11.1** Rendered-manifest diff on `atlas-infra` PRs (was INF-4.7)
 
 ## References
 
