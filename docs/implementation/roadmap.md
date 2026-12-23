@@ -116,7 +116,7 @@ screens (Phases 7 and 8) on 2026-12-23.
 
 | ID | Item |
 |---|---|
-| INF-9.1 | Identity provider integrated (Entra External ID external tenant, sign-up disabled); no unauthenticated public route |
+| INF-9.1 | Identity provider integrated (Entra External ID external tenant, sign-up disabled); no unauthenticated public route. **In progress 2026-12-23, test first:** sign-in app registration `atlas-web-test` in "Atlas Test" (confidential Web client; redirect URIs `https://test.myatlas.dev/api/auth/login/oauth2/code/oidc` and `https://test.myatlas.dev/` for sign-out), user flow `atlas-sign-in-test` with `isSignUpAllowed: false`, owner account created by the admin; secret in Key Vault `atlas-web-client-secret` ([runbook §2.1](../runbooks/azure-environments.md#21-sign-in-for-testmyatlasdev-inf-91)). Open: the owner creates these objects (runbook ready, not yet applied); overlay values and ExternalSecret with the backend BFF; prod tenant |
 | INF-9.2 | `rg-atlas` (lock, budget 140 EUR), prod network and `vm-atlas-prod-gwc-001` (B2as_v2); bootstrap with the versions proven on test; AppProject and Application `atlas-prod` |
 | INF-9.3 | `psql-atlas-prod-gwc-001` (B2s, 35-day PITR) with `atlas_prod` + login, `kv-atlas-prod-gwc-001`, public TLS, HSTS/redirect; budgets reviewed (test 72, prod 155 EUR after month 12) |
 | INF-9.4 | Uptime check of prod `/healthz` |

@@ -76,6 +76,7 @@ global; if one is taken, change the suffix and use the new name everywhere.
 | 12 | Lock (optional) | **not on `rg-atlas-test`**: a `CanNotDelete` lock is inherited by the record sets of a DNS zone in its scope and stops cert-manager from deleting its `_acme-challenge` TXT records (found 2026-12-02). Lock single resources instead, e.g. `pip-atlas-vm-test-gwc-001` (DNS points to its IP) |
 | 13 | Entra External ID **external tenant** "Atlas Test" | Entra admin center → *Manage tenants* → *Create* → **External**; domain name must be globally unique (`<name>.onmicrosoft.com`); location Europe/Germany; subscription link to `rg-atlas-test` (free up to 50,000 MAU). Switch to the tenant, then *App registrations* → `atlas-api-test` (single tenant, no redirect URI) → *Expose an API*: Application ID URI `api://<client-id>`, scope `access_as_user` (admins only). The test overlay sets issuer `https://<tenant-id>.ciamlogin.com/<tenant-id>/v2.0` and audience `<client-id>` (backend ADR-0005, R-2). Prod gets its own tenant in Phase 9 |
 | 14 | App registration `atlas-e2e-test` in "Atlas Test" (backend R-2) | Confidential client for e2e tests and the authenticated smoke check; no user sign-in. First, in `atlas-api-test`: *Manifest* → `"requestedAccessTokenVersion": 2` (v2 tokens carry the `ciamlogin.com/…/v2.0` issuer and the client ID as audience, which the backend expects); *App roles* → *Create*: display name `E2E test`, allowed member types **Applications**, value `Atlas.E2E`. Then *App registrations* → *New*: `atlas-e2e-test`, single tenant, no redirect URI; *API permissions* → *Add* → *APIs my organization uses* → `atlas-api-test` → *Application permissions* → `Atlas.E2E` → *Grant admin consent*; *Certificates & secrets* → client secret, expiry **90 days**. Keep the client ID and secret in your password manager only, never in GitHub (runners cannot reach test). Check: `scripts/test-token.sh` prints a token. The token's `sub` is the client's service principal, so every e2e run is the same Atlas user |
+| 15 | Sign-in in "Atlas Test" (INF-9.1): app registration `atlas-web-test`, user flow `atlas-sign-in-test` with **sign-up disabled**, owner account | See [§2.1](#21-sign-in-for-testmyatlasdev-inf-91) |
 
 After step 9, create the only secret of the test database from your machine (your IP must be in the vault's
 firewall). The ExternalSecrets in `environments/test/externalsecrets.yaml` turn it into the Secrets `atlas-postgres`
@@ -148,6 +149,89 @@ the database, ESO objects and certificate). Apply **only** the test pair:
 ```sh
 kubectl apply -f argocd/projects/atlas-test.yaml -f argocd/applications/atlas-test.yaml
 ```
+
+### 2.1 Sign-in for `test.myatlas.dev` (INF-9.1)
+
+The web signs in through the backend (BFF, backend ADR-0005): the backend is a confidential OIDC client, its
+endpoints live under `/api/auth/**` so the Ingress routes them unchanged, and the browser only receives a session
+cookie. Only accounts an admin creates can sign in (backend B-8). Prod repeats this in its own tenant with
+`myatlas.dev` (§3.3 step 12). Work in the Entra admin center, switched to "Atlas Test"
+(`69347185-eb0e-43dd-b420-a7a40d1b090c`):
+
+1. *App registrations* → *New registration*: name `atlas-web-test`; *Accounts in this organizational directory
+   only*; redirect URI platform **Web**, `https://test.myatlas.dev/api/auth/login/oauth2/code/oidc` (BFF callback).
+   Then:
+   - *Authentication*: add the second Web redirect URI `https://test.myatlas.dev/` (sign-out returns there; Entra
+     accepts a `post_logout_redirect_uri` only if it is a registered redirect URI). No front-channel logout URL;
+     implicit grant and hybrid flows both off; *Allow public client flows* **No**. No `localhost` URI: `local` uses
+     the development identity (backend B-2), and every extra URI is another place an authorization code can go.
+   - *API permissions*: remove Microsoft Graph `User.Read`; add Microsoft Graph delegated `openid`, `profile`,
+     `offline_access`, and *APIs my organization uses* → `atlas-api-test` → delegated `access_as_user`; *Grant admin
+     consent* (external users cannot consent themselves).
+   - *Certificates & secrets*: client secret `bff`, expiry **180 days**. Put it straight into the test vault (your
+     IP must be in the vault's firewall) and nowhere else; the backend reads it through ESO once the BFF exists:
+
+     ```sh
+     read -r -s -p 'client secret of atlas-web-test: ' SECRET && echo
+     az keyvault secret set --vault-name kv-atlas-test-gwc-001 --name atlas-web-client-secret \
+       --expires <expiry date of the secret, e.g. 2027-06-21T00:00:00Z> --value "$SECRET" --output none
+     unset SECRET
+     ```
+
+2. *External Identities* → *User flows* → *New user flow*: name `atlas-sign-in-test`; identity provider **Email with
+   password**; no attributes. Open it → *Applications* → *Add application* → `atlas-web-test` (an application can be
+   linked to only one user flow).
+3. Disable sign-up. The admin center has no switch for it; use Microsoft Graph, e.g. Graph Explorer opened with
+   `https://developer.microsoft.com/graph/graph-explorer?tenant=69347185-eb0e-43dd-b420-a7a40d1b090c`, signed in as
+   the tenant admin, with consent to `EventListener.ReadWrite.All`:
+
+   ```http
+   GET https://graph.microsoft.com/beta/identity/authenticationEventsFlows?$select=id,displayName
+   PATCH https://graph.microsoft.com/beta/identity/authenticationEventsFlows/<id of atlas-sign-in-test>
+
+   {
+     "@odata.type": "#microsoft.graph.externalUsersSelfServiceSignUpEventsFlow",
+     "onInteractiveAuthFlowStart": {
+       "@odata.type": "#microsoft.graph.onInteractiveAuthFlowStartExternalUsersSelfServiceSignUp",
+       "isSignUpAllowed": false
+     }
+   }
+   ```
+
+   `GET …/authenticationEventsFlows/<id>` then shows `"isSignUpAllowed": false`.
+4. *Users* → *New user* → *Create new external user*: sign-in method **Email** = your address; display name (the
+   frontend shows it through `/api/v1/me`); copy the temporary password, which you change at the first sign-in.
+
+Check in a browser from an allow-listed address. This works before the backend has the BFF:
+
+```text
+https://69347185-eb0e-43dd-b420-a7a40d1b090c.ciamlogin.com/69347185-eb0e-43dd-b420-a7a40d1b090c/oauth2/v2.0/authorize?client_id=<client ID of atlas-web-test>&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Ftest.myatlas.dev%2Fapi%2Fauth%2Flogin%2Foauth2%2Fcode%2Foidc
+```
+
+- The sign-in page has no "No account? Create one" link (sign-up disabled).
+- After signing in as the owner, the browser lands on `https://test.myatlas.dev/api/auth/login/oauth2/code/oidc?code=…`,
+  which answers `401` until the BFF exists: the redirect URI and the account work. The code is single-use and expires
+  within minutes.
+- The same URL with another `redirect_uri` (e.g. `…%2Foidc-x`) shows `AADSTS50011` (redirect URI mismatch).
+
+Hand-off to the backend's Phase 9 BFF. The overlay gets these values when the backend reads them:
+
+| Setting | Value |
+|---|---|
+| Issuer | the resource server's issuer (`environments/test/kustomization.yaml`) |
+| Client ID | Application (client) ID of `atlas-web-test` (not secret, like the audience) |
+| Client secret | Key Vault `kv-atlas-test-gwc-001` / `atlas-web-client-secret` (ExternalSecret added with the BFF) |
+| Scopes | `openid profile offline_access`, plus `api://0dfa6e38-fbe1-4377-a575-e09e83ddb785/access_as_user` if the BFF needs an API access token |
+| Callback | `{baseUrl}/api/auth/login/oauth2/code/{registrationId}`, registration ID `oidc`, redirection endpoint base URI `/api/auth/login/oauth2/code/*` |
+| Post-logout redirect | `{baseUrl}/` |
+
+- TLS ends at the Ingress, so the backend must honour `X-Forwarded-Proto` and `X-Forwarded-Host`
+  (`server.forward-headers-strategy`). Otherwise `{baseUrl}` becomes `http://…` and Entra answers `AADSTS50011`.
+- Entra's `sub` is pairwise per application: for the same person, the ID token of `atlas-web-test` and the access
+  tokens for `atlas-api-test` carry different `sub` values. Key the owner (ADR-0005 §5) on `oid`, which is the same
+  for every application in the tenant, or derive the session's owner from an `atlas-api-test` access token, so that
+  web and native sign-ins resolve to the same owner.
+- The client secret expires after 180 days: create a new one, update the vault secret, delete the old one.
 
 ## 3. Prod environment (`rg-atlas`)
 

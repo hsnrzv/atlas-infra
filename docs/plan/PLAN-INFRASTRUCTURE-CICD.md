@@ -688,7 +688,8 @@ IDs are stable for cross-referencing; the order and gates are in the
 ### Phase 9 — Production (outline)
 
 - [ ] **INF-9.1** Identity provider integrated (Entra External ID external tenant, sign-up disabled); no unauthenticated public
-      route
+      route — test first: sign-in app `atlas-web-test`, user flow with sign-up disabled
+      ([runbook §2.1](../runbooks/azure-environments.md#21-sign-in-for-testmyatlasdev-inf-91))
 - [ ] **INF-9.2** `rg-atlas` (lock, budget 140 €), prod network and `vm-atlas-prod-gwc-001` (B2as_v2); bootstrap with the versions proven on test; AppProject and Application `atlas-prod`
 - [ ] **INF-9.3** `psql-atlas-prod-gwc-001` (B2s, 35-day PITR) with `atlas_prod` + login, `kv-atlas-prod-gwc-001`, public TLS, HSTS/redirect; budgets reviewed (test 72 €, prod 155 € after month 12)
 - [ ] **INF-9.4** Uptime check of prod `/healthz` (Application Insights standard test or a free external monitor)
