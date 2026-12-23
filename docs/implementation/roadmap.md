@@ -4,7 +4,9 @@
   `manifests-ci` green and required on `main`). Phase 2 publishing is done (ADR-0007 accepted; backend and
   frontend images published, dev bump PRs auto-merge; Gate 2 met 2026-11-27). Phase 3: the test stage `atlas-test` runs on Azure since
   2026-12-03 (INF-3.7, Gate 3); prod follows in Phase 9. Phase 4: Gate 4 met 2026-12-16 (e2e on test, rollback drill,
-  first promotion PR #50); app releases request the prod promotion PR since 2026-12-16.
+  first promotion PR #50); app releases request the prod promotion PR since 2026-12-16. **Phases 1–8 are closed
+  (2026-12-23):** the owner confirmed the budgets (INF-3.1) and accepted ADR-0006 (INF-2.0); INF-4.7 moved to
+  Phase 11; Phases 5–8 needed no infrastructure work. Next: Phase 9 (prod).
 - **Stages (2026-11-30, [ADR-0010](../adr/0010-three-stages-local-test-prod.md)):** `local`, `test` and `prod`.
   `environments/dev` became `environments/test` (automated bumps, e2e acceptance); `staging` is retired. Demo data exists only
   on `local`.
@@ -54,7 +56,7 @@ BE-1.14/1.15, which closes repo P1).
 
 | ID | Item | Status |
 |---|---|---|
-| INF-2.0 | Owner decisions: ADR-0005 (secrets), 0006 (frontend hosting), 0007 (image publishing), 0008 (migrations) accepted or amended; region; domain; shared image scanner (Trivy proposed) | partly done 2026-11-27: ADR-0007 accepted (unblocks INF-2.1…2.3); Trivy runs in both application repositories. Open (owner): ADR-0005, 0006, 0008, region, domain, GHCR package visibility (needed by Phase 3) |
+| INF-2.0 | Owner decisions: ADR-0005 (secrets), 0006 (frontend hosting), 0007 (image publishing), 0008 (migrations) accepted or amended; region; domain; shared image scanner (Trivy proposed) | done 2026-12-23: ADR-0007 accepted 2026-11-27 (unblocks INF-2.1…2.3); Trivy runs in all repositories; ADR-0005 accepted 2026-12-02; region Germany West Central and domain `myatlas.dev` in use since 2026-12-02; GHCR packages public; ADR-0006 accepted by the owner 2026-12-23. ADR-0008 (migrations) stays Proposed and is decided with INF-9.5 (§4.1) |
 | INF-2.1 | `atlas` `frontend-container` publishes `main-<sha>` to GHCR with SBOM, provenance and scan (`atlas` F2-12) | done 2026-11-27 (`atlas` F2-12): `main-14311115909a` published with provenance and SBOM attestations, digest scanned |
 | INF-2.2 | `atlas-microservices` `backend-container` publishes `main-<sha>` to GHCR (BE-1.13, BE-2.4) | done 2026-11-27 |
 | INF-2.3 | GitHub App for cross-repo PRs; bump-PR job in both container workflows targeting `environments/dev` | partly done 2026-11-27: App installed; backend `bump-infra-dev` opens `chore/bump-backend-dev` with auto-merge (squash) once `manifests-ci` passes (#2, #3); frontend `bump-infra-dev` opens `chore/bump-frontend-dev` the same way (first run #8, 2026-11-27). Done 2026-11-27 |
@@ -71,7 +73,7 @@ fixed: the budget comes first.
 
 | ID | Item | Depends on | Status |
 |---|---|---|---|
-| INF-3.1 | Azure free account (pay-as-you-go within 30 days), subscription budget + `rg-atlas-test` budget 40 EUR with 50/80/100 % and anomaly alerts, `rg-atlas-test` with tags | owner approval | open |
+| INF-3.1 | Azure free account (pay-as-you-go within 30 days), subscription budget + `rg-atlas-test` budget 40 EUR with 50/80/100 % and anomaly alerts, `rg-atlas-test` with tags | owner approval | done: the owner confirmed on 2026-12-23 that the subscription budget and `bud-atlas-test` (with alerts) exist |
 | INF-3.2 | Public DNS zone `myatlas.dev` in `rg-atlas`, child zone `test.myatlas.dev` in `rg-atlas-test` (NS delegation) | INF-3.1, domain | done 2026-12-02: public zones `myatlas.dev` (CAA Let's Encrypt) and `test.myatlas.dev` (delegated, A record) created, name servers switched at IONOS and visible in public resolvers the same night; no private DNS zone for test since ADR-0012 |
 | INF-3.3 | Test network (VNet, NSG allow-list, public IP) and `vm-atlas-test-gwc-001` (B2ls_v2); cluster bootstrap runbook + pinned bootstrap (k3s, Argo CD, ESO, cert-manager) | INF-3.1 | done 2026-12-02: network and VM created 2026-12-01; bootstrap run on test (k3s, Argo CD, cert-manager, ESO, AppProject `atlas-test`); access through the SSH tunnel, Argo CD admin password changed |
 | INF-3.4 | Test database: PostgreSQL 18 StatefulSet `atlas-postgres` in k3s (`apps/postgres/base`, 5 GiB local-path, disposable data; ADR-0012, because Flexible Server B1ms was not offered in any region) | INF-3.3 | done 2026-12-03 (PR #32): `atlas-postgres-0` Running, PVC `data-atlas-postgres-0` Bound (5 GiB local-path, ≈ 50 MiB memory); the backend connected and Flyway validated 12 migrations |
@@ -82,6 +84,8 @@ fixed: the budget comes first.
 **Gate 3:** `atlas-test` is synced and healthy from Git, serves the frontend and `/api` over TLS to allow-listed
 clients, reads its secrets from Key Vault, and the actual monthly run rate is within the budget. **Status 2026-12-03:**
 met for the cluster criteria (INF-3.7); the run rate is to be confirmed in Cost Management after the first full days of billing.
+**Closed 2026-12-23:** the owner confirmed the subscription budget and `bud-atlas-test`, whose alerts watch the run
+rate (INF-3.1).
 
 ### Phase 4 — Acceptance on test and promotion
 
@@ -95,7 +99,7 @@ Needs Gate 3 and backend Gate 3 (real endpoints and OpenAPI snapshot).
 | INF-4.4 | `promote.yml`: promotion PR copying tag and digest test → prod | Gate 3 | implemented 2026-12-03: `scripts/promote.sh` (tested against GHCR and the test pins) + `.github/workflows/promote.yml` + [promotion.md](../runbooks/promotion.md). Done 2026-12-16: GitHub Actions may create PRs; the first run opened #50 (test's `main-<sha>` digests into `environments/prod`), approved and merged by the owner. Release path 2026-12-16: a GitHub release `X.Y.Z` in `atlas` or `atlas-microservices` runs its `release` workflow (tags test's digest `X.Y.Z`, then `repository_dispatch` `promote-prod`); `promote.yml` collects concurrent requests into one PR |
 | INF-4.5 | e2e suite runs against test with the agreed access model (backend R-2, BE-4.5; `atlas` F4-6) | INF-4.3, BE-4.5 | done 2026-12-11: the owner created `atlas-e2e-test` (azure-environments.md §2 step 14); `atlas` `npm run e2e:test-stage`, with a token from `scripts/test-token.sh`, is green from an allow-listed workstation |
 | INF-4.6 | Rollback runbook + drill in test (revert promotion, sync, verify) | INF-4.4 | done 2026-12-11 ([rollback.md](../runbooks/rollback.md) log): two runs on test. Revert of #42: rollback works on the current schema, 23 min because `gh` was missing on the VM. Restore (revert of #43) from the workstation: 1 min 24 s, smoke Job passed |
-| INF-4.7 | Rendered-manifest diff on `atlas-infra` PRs | — (can start any time after Gate 1) | open |
+| INF-4.7 | ~~Rendered-manifest diff on `atlas-infra` PRs~~ | — | moved to Phase 11 as INF-11.1 (owner, 2026-12-23): fine-tuning, not a Gate 4 criterion |
 
 **Gate 4:** repo phase-4 gate: e2e green in test; promotion and rollback rehearsed; no demo data outside `local`
 (local stack: backend profile `local`, `local/stack.sh`; done 2026-11-30). **Status 2026-12-11:** e2e green in test
@@ -104,7 +108,9 @@ the sync of `atlas-prod` follows when prod exists (Phase 9).
 
 ### Phases 5–8 — No planned infrastructure work
 
-Artifact storage for exports (Phase 7) only if the export renderer needs it; decided in the Phase 7 spike.
+Closed 2026-12-23 without infrastructure work. Artifact storage for exports (Phase 7) is not needed: the backend
+serves export data and rendering stays in the client, and the owner skipped the `atlas` export and extension
+screens (Phases 7 and 8) on 2026-12-23.
 
 ### Phase 9 — Production
 
@@ -133,6 +139,12 @@ from a test-verified digest.
 
 **Gate 10:** a reviewed manual release reaches TestFlight and the Play internal track.
 
+### Phase 11 — Fine-tuning (no gate)
+
+| ID | Item |
+|---|---|
+| INF-11.1 | Rendered-manifest diff on `atlas-infra` PRs (was INF-4.7; moved 2026-12-23) |
+
 ## 3. Cross-repository hand-offs
 
 | Infra needs / delivers | From / to |
@@ -150,7 +162,7 @@ INF-3.1 → INF-3.7 → INF-4.3 → INF-4.5 (test e2e, shared with backend BE-4.
 ## 4. Decisions
 
 Accepted: ADR-0001, ADR-0002 (GitOps, Argo CD, Kustomize, separate repo), ADR-0003 (k3s on an Azure VM; one VM per stage since
-ADR-0011), ADR-0004 (PostgreSQL Flexible Server; prod B2s since ADR-0011, test in k3s since ADR-0012), ADR-0005 (ESO + Key Vault, 2026-12-02), ADR-0007 (GHCR, image publishing and
+ADR-0011), ADR-0004 (PostgreSQL Flexible Server; prod B2s since ADR-0011, test in k3s since ADR-0012), ADR-0005 (ESO + Key Vault, 2026-12-02), ADR-0006 (nginx frontend container behind the same Ingress, 2026-12-23), ADR-0007 (GHCR, image publishing and
 promotion; dev bump PRs auto-merge, 2026-11-27), ADR-0009 (Azure services and free tier), ADR-0010 (stages local, test, prod; 2026-11-30), ADR-0011 (separate test and prod Azure environments; 2026-11-30), ADR-0012 (self-managed PostgreSQL for test; 2026-12-02);
 identity provider Microsoft Entra External ID (2026-11-12).
 
@@ -160,8 +172,8 @@ identity provider Microsoft Entra External ID (2026-11-12).
 |---|---|---|
 | Shared image scanner | Trivy (Apache-2.0); Grype as fallback | Gate 2 |
 | GHCR package visibility | Public (checked 2026-12-02); no pull Secret | Gate 2 |
-| ADR-0005 secrets | Key Vault + ESO; VM managed identity as fallback to workload identity | Phase 3 |
-| ADR-0006 frontend hosting | nginx container behind the same Ingress | Phase 3 |
+| ADR-0005 secrets | **Accepted 2026-12-02:** Key Vault + ESO; VM managed identity as fallback to workload identity | Phase 3 |
+| ADR-0006 frontend hosting | **Accepted 2026-12-23:** nginx container behind the same Ingress | Phase 3 |
 | Region and domain | Germany West Central; `myatlas.dev` (IONOS) with Azure DNS + DNS-01 | Phase 3 |
 | Test access before Phase 9 (backend R-2) | **Decided 2026-12-03:** NSG IP allow-list plus the test-only confidential client `atlas-e2e-test` (client credentials, app role `Atlas.E2E` on `atlas-api-test`; `scripts/test-token.sh`); the secret stays on the owner's machine, so e2e against test runs from an allow-listed workstation, not GitHub | Phase 4 |
 | ADR-0008 migration execution | Start-up Flyway until Phase 9; PreSync Job with a DDL role after | Phase 9 |

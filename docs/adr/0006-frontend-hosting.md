@@ -1,8 +1,8 @@
 # ADR-0006: Frontend hosting — nginx container behind the same Ingress
 
-- Status: Proposed
+- Status: Accepted (2026-12-23); running on test since 2026-12-03 (INF-3.7)
 - Date: 2026-11-12
-- Deciders: Repository owner (@hsnrzv) — decision pending; platform engineering (recommendation)
+- Deciders: Repository owner (@hsnrzv); platform engineering (recommendation)
 
 ## Context
 
