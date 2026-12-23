@@ -576,7 +576,7 @@ when they are introduced.
 | Workload identity on k3s needs a public OIDC issuer | setup complexity | VM managed identity fallback ([ADR-0005](../adr/0005-secrets-management.md)) |
 | Private registry or mirror leaking into lockfiles | CI and image builds fail outside the corporate network | `atlas` CI checks that the lockfile resolves only from the public npm registry; Maven Wrapper uses Maven Central |
 | Prices and versions drift | stale estimates | re-run the documented price queries and version checks before creating resources |
-| Exposure before authentication exists | data exposure | NSG or Ingress allow-list, or tunnel, for test; prod only after the Phase 9 exit criteria are met |
+| Exposure before authentication exists | data exposure | NSG or Ingress allow-list, or tunnel, for test; prod only after the Phase 9 exit criteria are met. Revised 2026-12-23 (owner): no IP limit on any stage; `/api/**` requires authentication, so test opens (INF-9.11) |
 
 ## Measurable acceptance criteria
 
@@ -704,6 +704,9 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [ ] **INF-9.10** Public sign-up protection: Traefik rate limit on `/api/auth/**` (test, then prod), sign-up count alert
       from the Entra sign-in logs; Graph app registration with `User.ReadWrite.All` for account deletion (with backend
       BE-9.1x), secret in Key Vault
+- [ ] **INF-9.11** Test NSG 80/443 from `Internet` (no IP limit on any stage, owner 2026-12-23;
+      [runbook §2.2](../runbooks/azure-environments.md#22-open-test-to-the-internet-inf-911)); the `atlas` test-stage e2e
+      suite then runs on GitHub-hosted runners as the e2e user
 
 ### Phase 10 — Mobile release (outline)
 

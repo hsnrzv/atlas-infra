@@ -65,7 +65,7 @@ global; if one is taken, change the suffix and use the new name everywhere.
 | 1 | Resource group `rg-atlas-test` | region Germany West Central; tags `project=atlas`, `stage=test`, `owner=<you>` |
 | 2 | Budget `bud-atlas-test` (scope: the resource group) | 40 €/month (72 € after month 12); alerts at 50, 80 and 100 % actual and 100 % forecast |
 | 3 | VNet `vnet-atlas-test-gwc-001` | address space `10.1.0.0/16`; subnet `snet-atlas-vm` `10.1.0.0/24`; subnet `snet-atlas-psql` `10.1.1.0/24` **delegated to `Microsoft.DBforPostgreSQL/flexibleServers`**; no peering |
-| 4 | NSG `nsg-atlas-vm-test-gwc-001`, associated with `snet-atlas-vm` | inbound: allow TCP 443 and 80 from `<owner-ip>/32` (priority 100 and 110); allow TCP 22 from `<owner-ip>/32` (120), or no SSH rule and use Run Command; nothing else (the default rules deny the rest) |
+| 4 | NSG `nsg-atlas-vm-test-gwc-001`, associated with `snet-atlas-vm` | inbound: allow TCP 443 and 80 from `<owner-ip>/32` (priority 100 and 110; **from `Internet` since INF-9.11**, §2.2); allow TCP 22 from `<owner-ip>/32` (120), or no SSH rule and use Run Command; nothing else (the default rules deny the rest) |
 | 5 | Public IP `pip-atlas-vm-test-gwc-001` | SKU Standard, static, IPv4 |
 | 6 | Managed identity `id-atlas-test-gwc-001` | user-assigned |
 | 7 | VM `vm-atlas-test-gwc-001` | **Standard_B2ls_v2** (B2als_v2 was not offered to the subscription, ADR-0011 §2); Ubuntu Server 24.04 LTS x64 Gen2; Trusted launch with secure boot and vTPM; SSH key authentication (Ed25519); public inbound ports "None"; OS disk **Premium SSD P6 (64 GiB)**, the free disk quota; NIC in `snet-atlas-vm` with `pip-atlas-vm-test-gwc-001`; NIC NSG "None" (the subnet NSG applies); identity `id-atlas-test-gwc-001`; boot diagnostics with a managed storage account; auto-shutdown off |
@@ -161,7 +161,8 @@ an account on Entra's hosted pages; no admin creates users.
   and "Sign in" to `/api/auth/login` (backend `docs/implementation/phase-9/bff-session.md` §2.9).
 - The native apps (Phase 10) use the same user flow through the system browser, with their own public client
   registration.
-- Test stays allow-listed (NSG), so sign-up on test works only from allowed addresses.
+- No IP limit on any stage (owner, 2026-12-23): test's 80 and 443 open to the Internet (§2.2), so anyone can sign up
+  on test as on prod.
 - Prod repeats this in its own tenant with `myatlas.dev` (§3.3 step 12).
 
 Work in the Entra admin center, switched to "Atlas Test" (`69347185-eb0e-43dd-b420-a7a40d1b090c`):
@@ -196,12 +197,24 @@ Work in the Entra admin center, switched to "Atlas Test" (`69347185-eb0e-43dd-b4
    - *Basics*: favicon, page background colour from the Atlas tokens (no background image).
    - *Sign-in form*: banner logo and square logos (light and dark), exported from the `atlas` brand masters in the
      sizes the page asks for; *Show self-service password reset* on.
-   - *Footer*: *Privacy & Cookies* → `https://test.myatlas.dev/privacy`, *Terms of Use* →
-     `https://test.myatlas.dev/terms` (the `atlas` public pages; until they exist, leave the links off on test).
+   - *Footer*: leave the links off for now. The privacy, terms and imprint texts are a later production-readiness
+     step (owner, 2026-12-23). Then set *Privacy & Cookies* → `https://<host>/privacy` and *Terms of Use* →
+     `https://<host>/terms`.
 4. *Users*: no account is created by an admin. You create your own account through the sign-up page like any other
    user.
+5. **E2E user** (once, after the BFF runs on test). The `atlas` test-stage e2e suite runs in GitHub Actions and signs
+   in through the real `/sign-in` page with this account (backend Phase 9 plan §6):
+   - Sign up through the page like a user, with a mailbox you control (for example a `+e2e` alias), display name
+     `Atlas E2E`. The alternative is *Users* → *New user* → *Create new external user* (sign-in method Email); that
+     password is generated, so sign in once by hand and set your own.
+   - No MFA and no Conditional Access policy for this account: the suite cannot answer a second factor.
+   - In `atlas` → *Settings* → *Environments* → `test`, add the secrets `ATLAS_E2E_EMAIL` and `ATLAS_E2E_PASSWORD`.
+     Nothing else stores them.
+   - Smart lockout locks the account after repeated wrong passwords. The suite signs in once per run and does not
+     retry. After a password change, update the secret first.
 
-Check in a browser from an allow-listed address. This works before the backend has the BFF:
+Check in a browser (from any address after §2.2, before that from an allow-listed one). This works before the
+backend has the BFF:
 
 ```text
 https://69347185-eb0e-43dd-b420-a7a40d1b090c.ciamlogin.com/69347185-eb0e-43dd-b420-a7a40d1b090c/oauth2/v2.0/authorize?client_id=<client ID of atlas-web-test>&response_type=code&scope=openid%20profile&redirect_uri=https%3A%2F%2Ftest.myatlas.dev%2Fapi%2Fauth%2Flogin%2Foauth2%2Fcode%2Foidc
@@ -240,6 +253,30 @@ Hand-off to the backend's Phase 9 BFF. The overlay gets these values when the ba
 - Account deletion (backend BE-9.1x, an App Store and Google Play requirement) deletes the Entra user through
   Microsoft Graph. That needs a separate app registration with the application permission `User.ReadWrite.All`, which
   is planned with that backend item, not now.
+
+### 2.2 Open test to the Internet (INF-9.11)
+
+Owner decision 2026-12-23: no IP limit on any stage. Opening test exposes nothing new:
+- the Ingress routes only `/` (static SPA) and `/api`;
+- `/api/**` answers `401` without a valid token or session;
+- the OpenAPI document and the development identity are off outside `local`;
+- SSH (22) and the Kubernetes API (6443) keep their restriction.
+
+```sh
+az network nsg rule list -g rg-atlas-test --nsg-name nsg-atlas-vm-test-gwc-001 \
+  --query "[].{name:name, priority:priority, port:destinationPortRange, source:sourceAddressPrefix}" -o table
+# For the rules with priority 100 (443) and 110 (80):
+az network nsg rule update -g rg-atlas-test --nsg-name nsg-atlas-vm-test-gwc-001 --name <rule name> \
+  --source-address-prefixes Internet --output none
+```
+
+Check from another network, for example a phone without Wi-Fi:
+- `https://test.myatlas.dev` loads;
+- `curl -s -o /dev/null -w '%{http_code}' https://test.myatlas.dev/api/v1/profile` prints `401`;
+- `curl -s -o /dev/null -w '%{http_code}' https://test.myatlas.dev/v3/api-docs` does not print `200`;
+- SSH to the VM still times out.
+
+The Ingress rate limits on `/api/auth/**` (INF-9.10) follow with the BFF.
 
 ## 3. Prod environment (`rg-atlas`)
 
@@ -288,7 +325,7 @@ differs from the test steps; everything else is the same with `prod` in the name
 | 1 | Locks | **`CanNotDelete` on each prod resource** (required): VM, public IP, PostgreSQL, Key Vault, storage account. Not on `rg-atlas` and not on the zone `myatlas.dev`: a `CanNotDelete` lock is inherited by the record sets of a DNS zone in its scope and stops cert-manager from deleting its `_acme-challenge` TXT records (found 2026-12-02), and the test teardown deletes the `test` NS record |
 | 2 | Budget `bud-atlas-prod` | 140 €/month (155 € after month 12) |
 | 3 | VNet `vnet-atlas-prod-gwc-001` | `10.0.0.0/16`; subnets `snet-atlas-vm` `10.0.0.0/24` and `snet-atlas-psql` `10.0.1.0/24` (delegated); **no peering with test** |
-| 4 | NSG `nsg-atlas-vm-prod-gwc-001` | TCP 80 and 443 from `Internet` **only after the Phase 9 exit criteria are met** (until then from `<owner-ip>/32`); SSH as for test |
+| 4 | NSG `nsg-atlas-vm-prod-gwc-001` | TCP 80 and 443 from `Internet` (no IP limit on any stage, owner 2026-12-23; `/api/**` requires authentication); SSH as for test |
 | 5 | Public IP `pip-atlas-vm-prod-gwc-001` | Standard, static; `A` record `@` in `myatlas.dev` (§3.1) |
 | 6 | Managed identity `id-atlas-prod-gwc-001` | user-assigned; *Key Vault Secrets User* on the prod vault and *DNS Zone Contributor* on `myatlas.dev` only |
 | 7 | VM `vm-atlas-prod-gwc-001` | **Standard_B2as_v2** (2 vCPU, 8 GiB); Premium SSD P6; otherwise as for test |
@@ -296,7 +333,7 @@ differs from the test steps; everything else is the same with `prod` in the name
 | 9 | Key Vault `kv-atlas-prod-gwc-001` | **purge protection on**; soft delete 90 days |
 | 10 | Storage account `statlasprodgwc001` | StorageV2, LRS, Cool tier, no public blob access; container `pg-dumps` for the weekly `pg_dump` |
 | 11 | Log Analytics `log-atlas-prod-gwc-001` | daily cap 0.15 GB |
-| 12 | Microsoft Entra External ID | one external tenant for **prod** and one for **test**, each with its own app registration; self-service sign-up enabled, branded pages with the prod privacy and terms links (as §2.1 with `myatlas.dev`) |
+| 12 | Microsoft Entra External ID | one external tenant for **prod** and one for **test**, each with its own app registration; self-service sign-up enabled, branded pages (privacy and terms links once the legal texts exist; as §2.1 with `myatlas.dev`, without the e2e user) |
 
 Cluster: run `cluster-bootstrap.md` on `vm-atlas-prod-gwc-001` with the versions proven on test, then:
 
@@ -307,7 +344,7 @@ kubectl apply -f argocd/projects/atlas-prod.yaml -f argocd/applications/atlas-pr
 ## 4. Verification
 
 - `az resource list -g rg-atlas-test -o table` lists only test resources, and the same holds for `rg-atlas`.
-- From your machine: `https://test.myatlas.dev` answers; from another network it times out (NSG).
+- `https://test.myatlas.dev` answers from any network (INF-9.11); SSH to the VM answers only from `<owner-ip>`.
 - From the test VM, the prod PostgreSQL host does not resolve and is not reachable. Run the same check in reverse.
 - `id-atlas-test-gwc-001` cannot read `kv-atlas-prod-gwc-001`:
   `az role assignment list --assignee <test-identity-principal-id> --all -o table`.
