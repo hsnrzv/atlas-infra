@@ -2,7 +2,8 @@
 
 - Status: Accepted (2026-11-30); test VM size amended 2026-12-01 (§2); test database amended 2026-12-02 by
   [ADR-0012](0012-self-managed-postgresql-for-test.md): PostgreSQL in k3s instead of `psql-atlas-test-gwc-001`, no
-  private DNS zone for test
+  private DNS zone for test; exposure amended 2026-12-23 (owner): no IP limit on any stage, 80/443 from the Internet
+  on test and prod (§ NSG row)
 - Date: 2026-11-30
 - Deciders: Repository owner (@hsnrzv); platform engineering (sizing and review)
 - Supersedes: [ADR-0010](0010-three-stages-local-test-prod.md) §3 "One Azure setup for test and prod" and its
@@ -58,7 +59,7 @@ comes from separate resource groups, networks, identities, vaults and RBAC scope
 | Resource group, tags | `rg-atlas-test`, `project=atlas`, `stage=test`, `owner=<you>`; `CanNotDelete` lock optional | `rg-atlas`, `stage=prod`; **`CanNotDelete` locks** on the prod resources, not on the group (amended 2026-12-02: a group lock also locks the record sets of the DNS zone `myatlas.dev`, which cert-manager must delete) |
 | VNet (no peering between them) | `vnet-atlas-test-gwc-001` `10.1.0.0/16` | `vnet-atlas-prod-gwc-001` `10.0.0.0/16` |
 | Subnets | `snet-atlas-vm` `10.1.0.0/24`; `snet-atlas-psql` `10.1.1.0/24` (delegated to `Microsoft.DBforPostgreSQL/flexibleServers`) | `snet-atlas-vm` `10.0.0.0/24`; `snet-atlas-psql` `10.0.1.0/24` (delegated) |
-| NSG on the VM subnet | `nsg-atlas-vm-test-gwc-001`: 80/443 **only from the owner's IPs** until Phase 9; SSH only from the owner's IP (or none; use Run Command) | `nsg-atlas-vm-prod-gwc-001`: 80/443 from the internet once Phase 9 allows it; SSH as for test |
+| NSG on the VM subnet | `nsg-atlas-vm-test-gwc-001`: 80/443 ~~only from the owner's IPs until Phase 9~~ from the Internet since INF-9.11 (amended 2026-12-23; `/api/**` requires authentication); SSH only from the owner's IP (or none; use Run Command) | `nsg-atlas-vm-prod-gwc-001`: 80/443 from the Internet; SSH as for test |
 | Public IP (Standard, static) | `pip-atlas-vm-test-gwc-001` | `pip-atlas-vm-prod-gwc-001` |
 | VM (Ubuntu 24.04 LTS, Premium SSD P6 OS disk, user-assigned managed identity `id-atlas-<stage>-gwc-001`, [ADR-0005](0005-secrets-management.md)) | `vm-atlas-test-gwc-001`, **Standard_B2ls_v2** (2 vCPU, 4 GiB): smallest size offered to the subscription that runs the same k3s stack (§2) | `vm-atlas-prod-gwc-001`, **Standard_B2as_v2** (2 vCPU, 8 GiB) |
 | Cluster | k3s, Argo CD, External Secrets Operator, cert-manager; AppProject `atlas-test` and Application `atlas-test` only | the same stack, pinned to the versions proven on test; AppProject `atlas-prod` and Application `atlas-prod` only |
@@ -128,7 +129,8 @@ Expected monthly cost (EUR, excluding VAT and the domain registration):
   PriorityClass are no longer needed to protect prod.
 - Two clusters to patch and upgrade instead of one. Test-first upgrades turn this into a rehearsal.
 - Test's NSG admits only the owner's IPs, so GitHub-hosted runners cannot reach test. E2E against test runs from the
-  owner's machine or a runner inside the test VNet until Phase 9.
+  owner's machine or a runner inside the test VNet until Phase 9. Amended 2026-12-23: test opens to the Internet
+  (INF-9.11), and the e2e suite moves to GitHub-hosted runners.
 - Cheaper prod options remain: prod database B1ms (−39.13 €/month), prod VM B2als_v2 (−28.33 €/month, measured
   memory permitting).
 - After month 12, test can move to a Standard SSD E6 OS disk (4.31 instead of 10.08 €/month) and can be deallocated
