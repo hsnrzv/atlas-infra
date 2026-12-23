@@ -73,7 +73,10 @@
 
 ## Assumptions
 
-- Single owner/operator, single user, low traffic. There is no availability SLA requirement until the owner sets one.
+- Single owner/operator and low traffic. Since 2026-12-23 Atlas is a public app (web, App Store, Google Play) with
+  self-service sign-up, so there are many users; the single-user sizing arguments in ADR-0003, ADR-0004 and ADR-0006
+  hold only while traffic stays low and are reviewed against real usage after the first store release. There is no
+  availability SLA requirement until the owner sets one.
 - Azure is the target cloud (project-instruction §15.2).
   - Account: a free account created at the start of Phase 3 and upgraded to pay-as-you-go within the 30-day credit
     period ([ADR-0009](../adr/0009-azure-services-and-free-tier.md)).
@@ -152,7 +155,7 @@ flowchart LR
 | Blob storage | General Purpose v2, Cool tier, for weekly prod `pg_dump` | Proposed (Phase 9) | [ADR-0004](../adr/0004-database-hosting.md) |
 | Metrics/logging | stdout JSON logs + `kubectl logs`/`kubectl top`; Azure Monitor platform metrics and a few alerts; optional Log Analytics within the 5 GB free quota | Proposed | [§ Observability](#observability-at-minimal-cost) |
 | DNS | Azure DNS public zone (records, DNS-01) + Private DNS zone (prod PostgreSQL private access), ≈ 0.45 €/month each | Accepted; domain `myatlas.dev` (IONOS) | [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
-| Identity provider | Microsoft Entra External ID (external tenant, free up to 50,000 MAU, sign-up disabled) | Accepted; not created (Phase 4–9) | `atlas-microservices` ADR-0005, [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
+| Identity provider | Microsoft Entra External ID (external tenant, free up to 50,000 MAU, self-service sign-up enabled since 2026-12-23) | Accepted; not created (Phase 4–9) | `atlas-microservices` ADR-0005, [ADR-0009](../adr/0009-azure-services-and-free-tier.md) |
 
 ## GitOps structure
 
@@ -508,7 +511,7 @@ when they are introduced.
 5. Phase 4: PostSync smoke test; E2E against test (Phase 4 exit); promotion workflow;
    rollback drill.
 6. Phase 9:
-   1. identity provider (Entra External ID external tenant; sign-up disabled);
+   1. identity provider (Entra External ID external tenant; self-service sign-up on branded hosted pages);
    2. `rg-atlas` resources (network, VM, PostgreSQL B2s with `atlas_prod`, Key Vault, storage account), cluster
       bootstrap with the versions proven on test, AppProject and Application `atlas-prod`;
    3. migration Job;
@@ -687,9 +690,9 @@ IDs are stable for cross-referencing; the order and gates are in the
 
 ### Phase 9 — Production (outline)
 
-- [ ] **INF-9.1** Identity provider integrated (Entra External ID external tenant, sign-up disabled); no unauthenticated public
-      route — test first: sign-in app `atlas-web-test`, user flow with sign-up disabled
-      ([runbook §2.1](../runbooks/azure-environments.md#21-sign-in-for-testmyatlasdev-inf-91))
+- [ ] **INF-9.1** Identity provider integrated (Entra External ID external tenant, self-service sign-up, branded hosted
+      pages); no unauthenticated API route (public SPA pages only) — test first: sign-in app `atlas-web-test`, user flow
+      `atlas-sign-up-sign-in-test` ([runbook §2.1](../runbooks/azure-environments.md#21-sign-up-and-sign-in-for-testmyatlasdev-inf-91))
 - [ ] **INF-9.2** `rg-atlas` (lock, budget 140 €), prod network and `vm-atlas-prod-gwc-001` (B2as_v2); bootstrap with the versions proven on test; AppProject and Application `atlas-prod`
 - [ ] **INF-9.3** `psql-atlas-prod-gwc-001` (B2s, 35-day PITR) with `atlas_prod` + login, `kv-atlas-prod-gwc-001`, public TLS, HSTS/redirect; budgets reviewed (test 72 €, prod 155 € after month 12)
 - [ ] **INF-9.4** Uptime check of prod `/healthz` (Application Insights standard test or a free external monitor)
@@ -698,6 +701,9 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [ ] **INF-9.7** Runbooks: secret rotation, teardown, cluster rebuild (rehearsed)
 - [ ] **INF-9.8** Threat model review; scans gating with a documented exception process
 - [ ] **INF-9.9** Cost cleanup automation; first prod promotion (digest-pinned, manual sync)
+- [ ] **INF-9.10** Public sign-up protection: Traefik rate limit on `/api/auth/**` (test, then prod), sign-up count alert
+      from the Entra sign-in logs; Graph app registration with `User.ReadWrite.All` for account deletion (with backend
+      BE-9.1x), secret in Key Vault
 
 ### Phase 10 — Mobile release (outline)
 

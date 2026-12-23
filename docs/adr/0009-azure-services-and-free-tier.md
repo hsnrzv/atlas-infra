@@ -35,7 +35,9 @@ Facts (retrieved or accessed 2026-11-12):
   - Its successor, Microsoft Entra External ID, is free for the first 50,000 monthly active users. Add-ons such as SMS
     authentication are billed separately.
   - A custom sign-in domain (instead of `<tenant>.ciamlogin.com`) needs a reverse proxy such as Azure Front Door.
-  - Self-service sign-up can be disabled per user flow (Graph `isSignUpAllowed: false`).
+  - Self-service sign-up can be disabled per user flow (Graph `isSignUpAllowed: false`). Atlas keeps it **enabled**:
+    Atlas is a public app and users create their own accounts (owner, 2026-12-23; backend B-8 revised). Add-ons such as
+    fraud protection or SMS have no free tier and are not used at launch.
 - **Container images in GHCR currently have free storage and bandwidth.** GitHub promises at least one month's notice
   before that changes.
 - **Prices (EUR, Germany West Central, Azure Retail Prices API):**
