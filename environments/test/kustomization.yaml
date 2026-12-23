@@ -69,5 +69,5 @@ images:
     newTag: main-ca1e197a0af5
     digest: sha256:bb4d50763545a78a4467efe1c7a9cb671e0c35810e5fe81b96d389a04c3d1422
   - name: ghcr.io/hsnrzv/atlas-frontend
-    newTag: main-b04277a3dff1
-    digest: sha256:b028df8b8c270e374b0e7df62adf764a8aa139d3a5697d4d1d028643f300c4d8
+    newTag: main-0393a1c5d1d2
+    digest: sha256:33d5fcff089924c4246a3fa00f0b66825baa9cb752cb75edf432afbc0e84400b
