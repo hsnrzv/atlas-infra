@@ -116,7 +116,7 @@ screens (Phases 7 and 8) on 2026-12-23.
 
 | ID | Item |
 |---|---|
-| INF-9.1 | Identity provider integrated (Entra External ID external tenant, sign-up disabled); no unauthenticated public route |
+| INF-9.1 | Identity provider integrated (Entra External ID external tenant, self-service sign-up on branded hosted pages); no unauthenticated API route (only public SPA pages such as `/sign-in`, privacy and terms). **In progress 2026-12-23, test first:** sign-in app registration `atlas-web-test` in "Atlas Test" (confidential Web client; redirect URIs `https://test.myatlas.dev/api/auth/login/oauth2/code/oidc` and `https://test.myatlas.dev/` for sign-out), user flow `atlas-sign-up-sign-in-test` (email with password, display name; sign-up enabled after the owner decision 2026-12-23 that Atlas is a public app), company branding with privacy and terms links, no admin-created accounts; secret in Key Vault `atlas-web-client-secret` ([runbook §2.1](../runbooks/azure-environments.md#21-sign-up-and-sign-in-for-testmyatlasdev-inf-91)). Open: the owner creates these objects (runbook ready, not yet applied); overlay values and ExternalSecret with the backend BFF; prod tenant |
 | INF-9.2 | `rg-atlas` (lock, budget 140 EUR), prod network and `vm-atlas-prod-gwc-001` (B2as_v2); bootstrap with the versions proven on test; AppProject and Application `atlas-prod` |
 | INF-9.3 | `psql-atlas-prod-gwc-001` (B2s, 35-day PITR) with `atlas_prod` + login, `kv-atlas-prod-gwc-001`, public TLS, HSTS/redirect; budgets reviewed (test 72, prod 155 EUR after month 12) |
 | INF-9.4 | Uptime check of prod `/healthz` |
@@ -125,8 +125,9 @@ screens (Phases 7 and 8) on 2026-12-23.
 | INF-9.7 | Runbooks: secret rotation, teardown, cluster rebuild (rehearsed) |
 | INF-9.8 | Threat model review; scans gating with a documented exception process |
 | INF-9.9 | Cost cleanup automation; first prod promotion (digest-pinned, manual sync) |
+| INF-9.10 | Public sign-up protection: Traefik rate limit on `/api/auth/**` (test, then prod), sign-up count alert from the Entra sign-in logs; Graph app registration with `User.ReadWrite.All` for account deletion (with backend BE-9.1x; App Store and Google Play require in-app deletion), secret in Key Vault |
 
-**Gate 9:** prod reachable only through authentication; restore drill within RTO ≤ 4 h; first prod promotion done
+**Gate 9:** prod API reachable only through authentication (public: SPA pages such as `/sign-in`, privacy, terms, and Entra's sign-up page); a new user signs up on prod without an admin step; restore drill within RTO ≤ 4 h; first prod promotion done
 from a test-verified digest.
 
 ### Phase 10 — Mobile release
