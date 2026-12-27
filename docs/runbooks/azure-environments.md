@@ -284,12 +284,13 @@ The Ingress rate limits on `/api/auth/**` (INF-9.10) come with the BFF (§2.3).
 
 ### 2.3 Turn on web sign-in on test (INF-9.1, INF-9.10)
 
-The PR that adds the BFF configuration to `environments/test` contains the placeholder
-`REPLACE-WITH-ATLAS-WEB-TEST-CLIENT-ID`; `scripts/validate.sh` fails until it is replaced, so the PR cannot merge
-unfinished. Argo CD syncs test automatically after the merge, so do steps 1–5 first, in this order:
+The BFF configuration lives in `environments/test`. A new client ID starts as a `REPLACE-WITH-…` placeholder;
+`scripts/validate.sh` fails until it is replaced, so a PR cannot merge unfinished. Argo CD syncs test automatically
+after the merge, so do steps 1–5 first, in this order:
 
 1. **Client ID.** Entra admin center ("Atlas Test") → *App registrations* → `atlas-web-test` → *Application (client)
-   ID*. Replace the placeholder in `environments/test/kustomization.yaml` on the PR branch (not secret).
+   ID*. Replace the placeholder in `environments/test/kustomization.yaml` on the PR branch (not secret). For
+   `atlas-web-test` this is `59052401-34ae-4ede-be58-332b284ad42b` (filled in 2026-12-27).
 2. **Client secret.** It must exist, or the new backend pod stays in `CreateContainerConfigError` (the old pod keeps
    serving):
 
