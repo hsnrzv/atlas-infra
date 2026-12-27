@@ -28,10 +28,14 @@ configMapGenerator:
 patches:
   - path: backend/deployment-patch.yaml
   - path: frontend/deployment-patch.yaml
+  # Host of both Ingresses (`atlas` and `atlas-auth`).
   - path: ingress-patch.yaml
     target:
       kind: Ingress
-      name: atlas
+  - path: ingress-auth-patch.yaml
+    target:
+      kind: Ingress
+      name: atlas-auth
 
 # Image pinning. `0.0.0-unreleased` is an explicit placeholder: no release has been promoted here yet.
 # PROD REQUIRES DIGESTS: once a release exists, pin the exact image verified in test, e.g.

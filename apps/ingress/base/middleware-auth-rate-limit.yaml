@@ -1,0 +1,18 @@
+# Rate limit for the sign-in and sign-up endpoints (INF-9.10, backend Phase 9 plan §7): sign-up is open to anyone,
+# and every unauthenticated call to /api/auth/login or /api/auth/signup creates a short-lived session row. A sign-in
+# or sign-up takes three requests (entry point, authorization redirect, callback) and sign-out one, so 20 per minute
+# per client address is far above normal use. Traefik answers `429` above it. The client address is the TCP peer;
+# Traefik sees the real one because its Service uses `externalTrafficPolicy: Local` (bootstrap/install.sh).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: atlas-auth-rate-limit
+  labels:
+    app.kubernetes.io/name: atlas-ingress
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: ikigai-atlas
+spec:
+  rateLimit:
+    average: 20
+    period: 1m
+    burst: 20

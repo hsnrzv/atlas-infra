@@ -8,6 +8,13 @@ spec:
     spec:
       containers:
         - name: backend
+          env:
+            # Web sign-in client secret (externalsecrets.yaml). Without the Secret the pod does not start.
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: atlas-backend-oidc
+                  key: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_OIDC_CLIENT_SECRET
           resources:
             requests:
               cpu: 100m

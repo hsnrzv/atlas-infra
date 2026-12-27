@@ -36,5 +36,8 @@ spec:
       kind: NetworkPolicy
     - group: policy
       kind: PodDisruptionBudget
+    # Rate limit on /api/auth/** (INF-9.10); the CRD comes with k3s's bundled Traefik.
+    - group: traefik.io
+      kind: Middleware
   orphanedResources:
     warn: true

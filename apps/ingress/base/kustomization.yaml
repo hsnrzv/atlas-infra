@@ -3,3 +3,5 @@ kind: Kustomization
 
 resources:
   - ingress.yaml
+  - ingress-auth.yaml
+  - middleware-auth-rate-limit.yaml

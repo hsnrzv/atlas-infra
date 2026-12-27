@@ -701,7 +701,8 @@ IDs are stable for cross-referencing; the order and gates are in the
 - [ ] **INF-9.7** Runbooks: secret rotation, teardown, cluster rebuild (rehearsed)
 - [ ] **INF-9.8** Threat model review; scans gating with a documented exception process
 - [ ] **INF-9.9** Cost cleanup automation; first prod promotion (digest-pinned, manual sync)
-- [ ] **INF-9.10** Public sign-up protection: Traefik rate limit on `/api/auth/**` (test, then prod), sign-up count alert
+- [ ] **INF-9.10** Public sign-up protection: Traefik rate limit on `/api/auth/**` (test, then prod; middleware in
+      `apps/ingress/base` since 2026-12-27), sign-up count alert
       from the Entra sign-in logs; Graph app registration with `User.ReadWrite.All` for account deletion (with backend
       BE-9.1x), secret in Key Vault
 - [ ] **INF-9.11** Test NSG 80/443 from `Internet` (no IP limit on any stage, owner 2026-12-23;

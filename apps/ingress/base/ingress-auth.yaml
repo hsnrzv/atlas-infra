@@ -1,0 +1,32 @@
+# /api/auth/** (backend sign-in, sign-up and sign-out) with the rate limit middleware. Traefik prefers the longer path
+# prefix, so these requests use this Ingress and every other /api request uses `atlas` (ingress.yaml).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: atlas-auth
+  labels:
+    app.kubernetes.io/name: atlas-ingress
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: ikigai-atlas
+  annotations:
+    # Traefik references a Middleware as <namespace>-<name>@kubernetescrd; each overlay sets its namespace here
+    # (environments/<env>/ingress-auth-patch.yaml). No cert-manager annotation: the `atlas` Ingress owns `atlas-tls`.
+    traefik.ingress.kubernetes.io/router.middlewares: REPLACE-WITH-NAMESPACE-atlas-auth-rate-limit@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - myatlas.dev
+      secretName: atlas-tls
+  rules:
+    # Each overlay patches its own host, as for `atlas`.
+    - host: myatlas.dev
+      http:
+        paths:
+          - path: /api/auth
+            pathType: Prefix
+            backend:
+              service:
+                name: atlas-backend
+                port:
+                  name: http

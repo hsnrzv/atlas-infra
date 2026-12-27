@@ -1,0 +1,4 @@
+# Middleware reference with this stage's namespace (apps/ingress/base/ingress-auth.yaml).
+- op: replace
+  path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.middlewares
+  value: atlas-test-atlas-auth-rate-limit@kubernetescrd
