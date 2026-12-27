@@ -230,13 +230,13 @@ https://69347185-eb0e-43dd-b420-a7a40d1b090c.ciamlogin.com/69347185-eb0e-43dd-b4
 - The same URL with another `redirect_uri` (e.g. `…%2Foidc-x`) shows `AADSTS50011` (redirect URI mismatch).
 - *Users* in the tenant now lists the new account (created by sign-up, not by an admin).
 
-Hand-off to the backend's Phase 9 BFF. The overlay gets these values when the backend reads them:
+Hand-off to the backend's Phase 9 BFF. The test overlay sets these values (`environments/test`, §2.3 turns them on):
 
 | Setting | Value |
 |---|---|
 | Issuer | the resource server's issuer (`environments/test/kustomization.yaml`) |
 | Client ID | Application (client) ID of `atlas-web-test` (not secret, like the audience) |
-| Client secret | Key Vault `kv-atlas-test-gwc-001` / `atlas-web-client-secret` (ExternalSecret added with the BFF) |
+| Client secret | Key Vault `kv-atlas-test-gwc-001` / `atlas-web-client-secret` (ExternalSecret `atlas-backend-oidc`) |
 | Scopes | `openid profile` (set by the backend; no API scope, no `offline_access`) |
 | Subject claim | `ATLAS_SECURITY_SUBJECT_CLAIM=oid` (below) |
 | Callback | `{baseUrl}/api/auth/login/oauth2/code/{registrationId}`, registration ID `oidc`, redirection endpoint base URI `/api/auth/login/oauth2/code/*` |
@@ -247,9 +247,13 @@ Hand-off to the backend's Phase 9 BFF. The overlay gets these values when the ba
 - Entra's `sub` is pairwise per application: for the same person, the ID token of `atlas-web-test` and the access
   tokens for `atlas-api-test` carry different `sub` values. The backend keys the owner on `oid` (backend BFF-1),
   which is the same for every application in the tenant, so web and native sign-ins resolve to the same owner.
-- The client secret expires after 180 days: create a new one, update the vault secret, delete the old one.
-- Open sign-up needs rate limits on `/api/auth/**` at the Ingress (a Traefik `RateLimit` middleware on that path;
-  INF-9.10).
+- The client secret expires after 180 days: create a new one, update the vault secret, wait for ESO (at most an hour,
+  or `kubectl -n atlas-test annotate externalsecret atlas-backend-oidc force-sync=$(date +%s) --overwrite`), restart
+  the backend (`kubectl -n atlas-test rollout restart deployment atlas-backend`; it reads the secret only at start),
+  then delete the old secret in Entra.
+- Open sign-up needs rate limits on `/api/auth/**` at the Ingress: the Traefik `rateLimit` middleware
+  `atlas-auth-rate-limit` on the Ingress `atlas-auth` (`apps/ingress/base`, INF-9.10), 20 requests per minute per
+  client address.
 - Account deletion (backend BE-9.1x, an App Store and Google Play requirement) deletes the Entra user through
   Microsoft Graph. That needs a separate app registration with the application permission `User.ReadWrite.All`, which
   is planned with that backend item, not now.
@@ -276,7 +280,79 @@ Check from another network, for example a phone without Wi-Fi:
 - `curl -s -o /dev/null -w '%{http_code}' https://test.myatlas.dev/v3/api-docs` does not print `200`;
 - SSH to the VM still times out.
 
-The Ingress rate limits on `/api/auth/**` (INF-9.10) follow with the BFF.
+The Ingress rate limits on `/api/auth/**` (INF-9.10) come with the BFF (§2.3).
+
+### 2.3 Turn on web sign-in on test (INF-9.1, INF-9.10)
+
+The PR that adds the BFF configuration to `environments/test` contains the placeholder
+`REPLACE-WITH-ATLAS-WEB-TEST-CLIENT-ID`; `scripts/validate.sh` fails until it is replaced, so the PR cannot merge
+unfinished. Argo CD syncs test automatically after the merge, so do steps 1–5 first, in this order:
+
+1. **Client ID.** Entra admin center ("Atlas Test") → *App registrations* → `atlas-web-test` → *Application (client)
+   ID*. Replace the placeholder in `environments/test/kustomization.yaml` on the PR branch (not secret).
+2. **Client secret.** It must exist, or the new backend pod stays in `CreateContainerConfigError` (the old pod keeps
+   serving):
+
+   ```sh
+   az keyvault secret show --vault-name kv-atlas-test-gwc-001 --name atlas-web-client-secret \
+     --query "{enabled:attributes.enabled, expires:attributes.expires}" -o table
+   ```
+
+3. **AppProject.** The PR adds the kind `traefik.io/Middleware`. Apply it on the VM before the merge
+   ([cluster-bootstrap.md, "Change the AppProject"](cluster-bootstrap.md#change-the-appproject)):
+
+   ```sh
+   cd atlas-infra   # the bootstrap clone is shallow and single-branch, so fetch the PR branch explicitly
+   git fetch --depth 1 origin <pr-branch> && git switch --detach FETCH_HEAD
+   sudo kubectl apply -f argocd/projects/atlas-test.yaml
+   ```
+
+4. **Client address at Traefik.** In the same checkout, re-run the bootstrap: `sudo STAGE=test ./bootstrap/install.sh`
+   (safe to repeat; it restarts k3s, the pods keep running). It adds the HelmChartConfig that sets the Traefik Service
+   to `externalTrafficPolicy: Local`; without it Traefik sees an internal address for every client, and the rate limit
+   becomes one limit shared by everyone. 80 and 443 can drop for a few seconds while ServiceLB restarts its pod. Then
+   `git switch main`.
+
+   ```sh
+   sudo kubectl -n kube-system get svc traefik -o jsonpath='{.spec.externalTrafficPolicy}'; echo   # Local
+   ```
+
+5. **E2E owner.** The backend now keys owners on `oid` instead of `sub` (backend BFF-1). For the app-only token of
+   `atlas-e2e-test` both should be the service principal's object ID; check it, because otherwise the e2e user's
+   existing test data belongs to a different owner after the switch:
+
+   ```sh
+   scripts/test-token.sh | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | grep -oE '"(oid|sub)":"[^"]*"'
+   ```
+
+   Equal values: nothing to do. Different: after the switch the e2e client is a new, empty owner; the suite creates
+   its own data, and the old owner's rows stay unused.
+6. **Merge**, then watch the sync (`sudo kubectl -n argocd get application atlas-test`: Synced, Healthy; the
+   PostSync smoke test passes).
+7. **Backend image.** The BFF needs a backend image from `main` at or after backend PR #46. The backend's
+   `backend-container` workflow publishes it and opens the bump PR here (`chore/bump-backend-test`, auto-merge). The
+   order of 6 and 7 does not matter: an older image ignores the new settings, and the new image without them starts
+   with sign-in off (`/api/auth/login` answers `404`).
+
+Check, once both are deployed:
+
+- `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://test.myatlas.dev/api/auth/login` prints
+  `302 https://test.myatlas.dev/api/auth/oauth2/authorization/oidc`;
+- in a private browser window, `https://test.myatlas.dev/api/auth/login` opens the branded Entra page with
+  `client_id=<atlas-web-test>`, `code_challenge_method=S256` and
+  `redirect_uri=https://test.myatlas.dev/api/auth/login/oauth2/code/oidc` in the address bar. After signing in you
+  land on `https://test.myatlas.dev/`, and `https://test.myatlas.dev/api/v1/me` shows your display name.
+  `AADSTS50011` means the backend built an `http://` redirect URI (forwarded headers); `AADSTS7000215` a wrong
+  client secret;
+- `https://test.myatlas.dev/api/auth/signup` opens the sign-up form directly (`prompt=create`);
+- rate limit: `for i in $(seq 30); do curl -s -o /dev/null -w '%{http_code}\n'
+  https://test.myatlas.dev/api/auth/login; done | sort | uniq -c` shows about twenty `302` and the rest `429`. At the
+  same time `/api/auth/login` still answers `302` from another network (phone without Wi-Fi): the limit is per
+  client. After a minute your own address gets `302` again;
+- `npm run e2e:test-stage` in `atlas` (bearer) still passes.
+
+The rest of Gate 9.1 (sign-up from the SPA's `/sign-in` page, sign-out, `auth: true`) follows with the `atlas`
+frontend (F9-4…F9-6) and the backend's BE-9.08 check.
 
 ## 3. Prod environment (`rg-atlas`)
 

@@ -43,7 +43,9 @@ The script takes about 3–10 minutes (3 on the first test run). It:
 1. writes `/etc/rancher/k3s/config.yaml` (node name, kubeconfig readable by root only, encrypted Secrets at rest);
 2. installs the pinned k3s with its bundled Traefik, ServiceLB, metrics-server and NetworkPolicy controller;
 3. puts `HelmChart` manifests for cert-manager and ESO into `/var/lib/rancher/k3s/server/manifests/`, where the k3s
-   helm-controller installs them;
+   helm-controller installs them, and a `HelmChartConfig` that sets the bundled Traefik's Service to
+   `externalTrafficPolicy: Local`, so Traefik sees the client address (the rate limit on `/api/auth/**` counts per
+   client; ServiceLB would otherwise forward through the cluster IP and hide it);
 4. installs Argo CD from its pinned `install.yaml` and scales the unused Dex, notifications and ApplicationSet
    controllers to 0;
 5. waits for every rollout;
@@ -61,6 +63,7 @@ Re-running it is safe; it converges to the pinned versions.
 sudo kubectl get nodes -o wide                    # one node, Ready, the pinned version
 sudo kubectl get pods -A                          # all Running or Completed
 sudo kubectl -n kube-system get helmcharts        # traefik, cert-manager, external-secrets
+sudo kubectl -n kube-system get svc traefik -o jsonpath='{.spec.externalTrafficPolicy}'; echo   # Local
 sudo kubectl -n argocd get appprojects            # default and atlas-<stage>
 sudo kubectl top node && free -m                  # note memory use; record it in the log below
 ```

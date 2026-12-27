@@ -96,6 +96,23 @@ spec:
     installCRDs: true
 EOF
 
+log "Traefik: keep the client address"
+# ServiceLB forwards NATed public traffic through the Service's cluster IP, which hides the client address unless the
+# policy is Local. The rate limit on /api/auth/** (apps/ingress/base) counts per client address. Safe with one node:
+# Traefik runs where the traffic arrives. Do not set k3s `node-external-ip`, which breaks Local behind NAT.
+cat >"$K3S_MANIFESTS/atlas-traefik-config.yaml" <<EOF
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      spec:
+        externalTrafficPolicy: Local
+EOF
+
 log "Argo CD $ARGOCD_VERSION"
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -n argocd --server-side --force-conflicts \

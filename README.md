@@ -135,6 +135,7 @@ No Secret is committed to this repository (enforced by `scripts/validate.sh`). T
 |---|---|---|---|---|
 | `atlas-backend-db` | each `atlas-<env>` | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | backend Deployment | External Secrets Operator ← Azure Key Vault |
 | `atlas-postgres` | `atlas-test` only | `POSTGRES_PASSWORD` | in-cluster PostgreSQL ([ADR-0012](docs/adr/0012-self-managed-postgresql-for-test.md)) | ESO ← Key Vault secret `atlas-postgres-password` (same value as the backend password) |
+| `atlas-backend-oidc` | `atlas-test` (prod with its tenant) | `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_OIDC_CLIENT_SECRET` | backend Deployment (web sign-in, BFF) | ESO ← Key Vault secret `atlas-web-client-secret` |
 | `atlas-tls` | each `atlas-<env>` | `tls.crt`, `tls.key` | Ingress | cert-manager (ClusterIssuer `letsencrypt`, DNS-01) |
 
 Test: `environments/test/secretstore.yaml` and `externalsecrets.yaml` (ESO reads `kv-atlas-test-gwc-001` with the VM's
@@ -143,8 +144,10 @@ Secret the backend pods do not start, which is intentional: there is no fallback
 
 The JWT issuer and audience are configuration, not secrets: `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI` and
 `_AUDIENCES` are ConfigMap literals per overlay (test: Entra External ID tenant "Atlas Test"). Outside `local` the
-backend refuses to start without both (backend ADR-0005); its egress allows HTTPS to public addresses for discovery
-and JWKS.
+backend refuses to start without both (backend ADR-0005); its egress allows HTTPS to public addresses for discovery,
+JWKS and the token endpoint. The web sign-in client (BFF) is configuration too: the client ID, the provider issuer
+(equal to the resource-server issuer) and `ATLAS_SECURITY_SUBJECT_CLAIM=oid`; only its client secret comes from the
+vault ([runbook §2.3](docs/runbooks/azure-environments.md#23-turn-on-web-sign-in-on-test-inf-91-inf-910)).
 
 ## Links
 

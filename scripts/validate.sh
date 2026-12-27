@@ -8,7 +8,7 @@
 #   1. `kubectl kustomize` (or standalone `kustomize build`) renders each overlay.
 #   2. Image policy: every image is tagged, no `latest`; prod images must be digest-pinned
 #      (the explicit placeholder tag is tolerated until the first release exists).
-#   3. No Secret objects are rendered (secrets never live in Git).
+#   3. No Secret objects are rendered (secrets never live in Git), and no `REPLACE-WITH-` placeholder is left.
 #   4. kubeconform schema validation (strict) of rendered overlays and argocd/ manifests.
 set -euo pipefail
 
@@ -108,6 +108,12 @@ for overlay in "${overlays[@]}"; do
     fail "[$env] no container images found in rendered output"
   fi
   log "    images checked: $image_count"
+
+  # Values that a person must fill in (for example an app registration's client ID) block the merge.
+  if grep -q 'REPLACE-WITH-' "$out"; then
+    placeholders="$(grep -o 'REPLACE-WITH-[A-Za-z0-9-]*' "$out" | sort -u | tr '\n' ' ')"
+    fail "[$env] rendered output contains an unfilled placeholder: $placeholders"
+  fi
 
   if grep -qE '^kind:[[:space:]]*Secret[[:space:]]*$' "$out"; then
     fail "[$env] rendered output contains a Secret; secrets must come from the secret store, not Git"
