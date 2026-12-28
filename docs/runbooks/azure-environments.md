@@ -177,6 +177,10 @@ Work in the Entra admin center, switched to "Atlas Test" (`69347185-eb0e-43dd-b4
    - *API permissions*: remove Microsoft Graph `User.Read`; add Microsoft Graph delegated `openid` and `profile`;
      *Grant admin consent* (external users cannot consent themselves). Do not add `offline_access` or
      `access_as_user`: the BFF keeps no access or refresh token (backend BFF-2).
+   - *Token configuration* → *Add optional claim* → token type **ID** → `login_hint`. The backend sends this claim back
+     as `logout_hint` when the user signs out; without it Entra shows "Pick an account — Which account do you want to
+     sign out of?" on every sign-out, and the user has to click before returning to the app. The claim is an opaque,
+     Entra-made value, not the email address.
    - *Certificates & secrets*: client secret `bff`, expiry **180 days**. Put it straight into the test vault (your
      IP must be in the vault's firewall) and nowhere else; the backend reads it through ESO once the BFF exists:
 
@@ -334,6 +338,14 @@ after the merge, so do steps 1–5 first, in this order:
    `backend-container` workflow publishes it and opens the bump PR here (`chore/bump-backend-test`, auto-merge). The
    order of 6 and 7 does not matter: an older image ignores the new settings, and the new image without them starts
    with sign-in off (`/api/auth/login` answers `404`).
+8. **Sign-out without account picker** (added 2026-12-28; done in §2.1 for a new registration). Entra admin center
+   ("Atlas Test") → *App registrations* → `atlas-web-test` → *Token configuration* → *Add optional claim* → **ID** →
+   `login_hint` → *Add*. If *Token configuration* does not offer it in the external tenant, use *Manifest* instead:
+   set `"optionalClaims": {"idToken": [{"name": "login_hint", "source": null, "essential": false,
+   "additionalProperties": []}]}` (keep `accessToken` and `saml2Token` as they are) → *Save*. Nothing changes in this
+   repository. The backend sends `logout_hint` from backend PR #47 on; the claim reaches only ID tokens issued after
+   this step, so sign in again before you check. If Entra does not issue the claim at all, nothing breaks: sign-out
+   keeps the picker, and the e2e teardown picks the account (`atlas` PR #58).
 
 Check, once both are deployed:
 
@@ -350,7 +362,11 @@ Check, once both are deployed:
   https://test.myatlas.dev/api/auth/login; done | sort | uniq -c` shows about twenty `302` and the rest `429`. At the
   same time `/api/auth/login` still answers `302` from another network (phone without Wi-Fi): the limit is per
   client. After a minute your own address gets `302` again;
-- `npm run e2e:test-stage` in `atlas` (bearer) still passes.
+- `npm run e2e:test-stage` in `atlas` (bearer) still passes;
+- after step 8: sign in, then *Sign out* in the account menu returns to `https://test.myatlas.dev/sign-in` without
+  "Pick an account". The response of `POST /api/auth/logout` (browser DevTools → *Network*) has `logout_hint=` in
+  `logoutUrl`. In the `atlas` workflow `e2e-test-stage.yml`, the sign-out test has no `entra-account-picker`
+  annotation.
 
 The rest of Gate 9.1 (sign-up from the SPA's `/sign-in` page, sign-out, `auth: true`) follows with the `atlas`
 frontend (F9-4…F9-6) and the backend's BE-9.08 check.
