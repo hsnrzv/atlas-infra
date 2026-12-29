@@ -216,6 +216,20 @@ Work in the Entra admin center, switched to "Atlas Test" (`69347185-eb0e-43dd-b4
      Nothing else stores them.
    - Smart lockout locks the account after repeated wrong passwords. The suite signs in once per run and does not
      retry. After a password change, update the secret first.
+6. **No "Stay signed in?" prompt** (added 2026-12-29). By default Entra asks "Stay signed in?" after the password,
+   before it returns to the app. Atlas does not need the question: the backend session decides how long a user stays
+   signed in to Atlas (30 min idle, 12 h at most, backend BFF-3). Entra's own cookie only decides whether the next
+   Atlas sign-in asks for the password again. *Entra ID* → *Users* → *User settings* → *Show keep user signed in* →
+   **No** → *Save* (whole tenant; needs the Global Administrator role).
+   - Effect: Entra keeps only a browser-session cookie (until the browser closes, at most 24 hours). A new Atlas
+     sign-in on the same day does not ask for the password; after the browser restarts, it does. Sign-out ends the
+     Entra session either way (`logout_hint`, §2.3 step 8).
+   - If the external tenant does not show this setting, use Microsoft's alternative for External ID: a Conditional
+     Access policy for all users and the app `atlas-web-test`, with the session control *Persistent browser
+     session* → **Never persistent**.
+   - Check: sign in through `https://test.myatlas.dev/sign-in` in a private window. After the password, the browser
+     returns to Atlas without "Stay signed in?". The `atlas` e2e sign-in clicks "No" only if the prompt appears, so
+     it passes with and without this step.
 
 Check in a browser (from any address after §2.2, before that from an allow-listed one). This works before the
 backend has the BFF:
