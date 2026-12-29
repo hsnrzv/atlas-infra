@@ -77,8 +77,8 @@ images:
     newTag: 8.23.0
     digest: sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
   - name: ghcr.io/hsnrzv/atlas-backend
-    newTag: main-afd1656fc689
-    digest: sha256:9cc10779dc6f364b9afc99d6c050b5c340c41d1d6c91ca11f89d9f98a7f1e242
+    newTag: main-8629aeae0553
+    digest: sha256:690eb50315bf40e7e779a7730518a42181e70a46136d57892401535a9ee08c1e
   - name: ghcr.io/hsnrzv/atlas-frontend
     newTag: main-87d40af338b1
     digest: sha256:9888d8bb29f6f164a516e3f4e2a3bc47722b7ff662fde8a1413e238ee1cb589e
